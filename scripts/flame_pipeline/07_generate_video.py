@@ -1,6 +1,6 @@
 """Step 7: generation. Audio -> 3D lip motion -> rigged Gaussian avatar -> talking-head video.
 
-    16 kHz audio -> wav2vec 2.0 + Audio2Motion (step 4b, v1, neutral style) + articulation
+    16 kHz audio -> WavLM + Audio2Motion (step 4b, 5-seed ensemble, neutral style) + articulation
         gain (step 4c) -> PCA coefficients at 30 fps
     -> per-vertex displacements (VOCASET is in the FLAME frame, so they apply directly to
        the identity mesh)
@@ -47,6 +47,7 @@ from tinypt.config import (
 from tinypt.flame import load_flame
 from tinypt.flame.model import N_FLAME_VERTICES
 from tinypt.io_utils import load_json, save_json, write_video_with_audio
+from tinypt.lipsync import temporal_misalignment
 from tinypt.rendering.gaussian_avatar import GaussianAvatar
 
 SAMPLES_PER_FRAME = AUDIO_SR // MOTION_FPS
@@ -64,7 +65,7 @@ def parse_args():
     parser.add_argument("--wav", default=None, help="any speech clip instead (no ground truth)")
     parser.add_argument(
         "--ckpt",
-        default="outputs/flame_pipeline/04b_audio2motion_v1_better_lip_error/audio2motion.pt",
+        default="outputs/flame_pipeline/04b_audio2motion_v3_wavlm_mix_ensemble/audio2motion.pt",
     )
     parser.add_argument(
         "--gain",
@@ -247,7 +248,7 @@ def main():
 
     # 2. Audio -> PCA coefficients per segment, with the articulation gain.
     model, ckpt = load_audio2motion(ROOT / args.ckpt)
-    c_mean = ckpt["model"]["c_mean"].numpy()
+    c_mean = model.c_mean.numpy()
     gain = resolve_gain(args.gain)
     log(f"articulation gain {gain} (c' = c_mean + g * (c - c_mean), calibrated in step 4c)")
     x, pred_c, gt_c, speech, spans = predict_motion(
@@ -369,6 +370,7 @@ def main():
             gt_mean=float(open_gt.mean()),
             gt_std=float(open_gt.std()),
             corr=float(np.corrcoef(open_pred, open_gt)[0, 1]),
+            temporal_misalignment=temporal_misalignment(open_pred, open_gt, MOTION_FPS),
         )
     renders_per_frame = 2 if V_gt is not None else 1
     metrics.update(

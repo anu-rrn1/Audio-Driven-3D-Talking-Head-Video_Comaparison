@@ -35,9 +35,10 @@ from tinypt.config import (
 from tinypt.flame import load_flame
 from tinypt.flame.model import N_FLAME_VERTICES
 from tinypt.io_utils import save_json
+from tinypt.lipsync import mean_temporal_misalignment, temporal_misalignment
 
 GAINS = np.round(np.arange(0.8, 2.61, 0.1), 2)
-DEFAULT_CKPT = "outputs/flame_pipeline/04b_audio2motion_v1_better_lip_error/audio2motion.pt"
+DEFAULT_CKPT = "outputs/flame_pipeline/04b_audio2motion_v3_wavlm_mix_ensemble/audio2motion.pt"
 
 
 def parse_args():
@@ -70,10 +71,11 @@ def load_split_predictions(model, data, feature):
     return sequences
 
 
-def lip_stats(items, gain, c_mean, motion, template, up, lo):
+def lip_stats(items, gain, c_mean, motion, template, up, lo, timing=False):
     """Lip metrics over a split for one gain: LVE (max lip error), MVE (mean lip error),
-    and lip-gap std ratio, correlation and mean absolute error."""
-    lve, mve, std_ratio, corr, mae = [], [], [], [], []
+    and lip-gap std ratio, correlation and mean absolute error. With timing, also the mean
+    temporal misalignment of mouth opening and closing events (tinypt/lipsync.py)."""
+    lve, mve, std_ratio, corr, mae, clips = [], [], [], [], [], []
     lips = motion.lips
     for it in items:
         D_pred = motion.displacements(apply_gain(it["pred"], c_mean, gain))
@@ -87,13 +89,18 @@ def lip_stats(items, gain, c_mean, motion, template, up, lo):
         std_ratio.append(gap_pred.std() / max(gap_gt.std(), 1e-6))
         corr.append(np.corrcoef(gap_pred, gap_gt)[0, 1])
         mae.append(np.abs(gap_pred - gap_gt).mean())
-    return dict(
+        if timing:
+            clips.append(temporal_misalignment(gap_pred, gap_gt, MOTION_FPS))
+    stats = dict(
         lve_mm=float(np.mean(lve)),
         mve_mm=float(np.mean(mve)),
         lipgap_std_ratio=float(np.mean(std_ratio)),
         lipgap_corr=float(np.nanmean(corr)),
         lipgap_mae_mm=float(np.mean(mae)),
     )
+    if timing:
+        stats["mtm"] = mean_temporal_misalignment(clips)
+    return stats
 
 
 def plot_gain_curves(curve, g_amp, path):
@@ -127,11 +134,11 @@ def main():
     template = load_flame(load_config()).v_template.numpy()[:N_FLAME_VERTICES]
 
     model, ckpt = load_audio2motion(ROOT / args.ckpt)
-    c_mean = ckpt["model"]["c_mean"].numpy()
+    c_mean = model.c_mean.numpy()
     sequences = load_split_predictions(model, data, ckpt["args"].get("feature", "wav2vec2"))
 
-    def stats(split, gain):
-        return lip_stats(sequences[split], gain, c_mean, motion, template, up, lo)
+    def stats(split, gain, timing=False):
+        return lip_stats(sequences[split], gain, c_mean, motion, template, up, lo, timing)
 
     curve = {split: [stats(split, g) for g in GAINS] for split in sequences}
     val_ratio = np.array([s["lipgap_std_ratio"] for s in curve["val"]])
@@ -144,11 +151,14 @@ def main():
         g_amplitude_match=g_amp,
         g_min_mean_error=g_mve,
         test=dict(
-            g_1=stats("test", 1.0),
-            g_amplitude_match=stats("test", g_amp),
-            g_min_mean_error=stats("test", g_mve),
+            g_1=stats("test", 1.0, timing=True),
+            g_amplitude_match=stats("test", g_amp, timing=True),
+            g_min_mean_error=stats("test", g_mve, timing=True),
         ),
-        val=dict(g_1=stats("val", 1.0), g_amplitude_match=stats("val", g_amp)),
+        val=dict(
+            g_1=stats("val", 1.0, timing=True),
+            g_amplitude_match=stats("val", g_amp, timing=True),
+        ),
         n_sequences={k: len(v) for k, v in sequences.items()},
     )
     save_json(metrics, out / "metrics.json")
