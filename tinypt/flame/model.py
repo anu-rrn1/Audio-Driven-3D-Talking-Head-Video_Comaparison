@@ -158,12 +158,10 @@ class FLAME(nn.Module):
         F = self.faces[(self.faces < n).all(1)]
         return V, F, [loop for loop in M.boundary_loops(F) if len(loop) >= 8]
 
-    def _derive_lips(self, hops=3):
-        """Lip region = mouth-hole boundary loop grown by `hops` edge hops.
-
-        FLAME 2020 has two boundary loops: the neck (largest extent) and the mouth. After
-        dropping the neck loop, the mouth is the most central remaining loop.
-        """
+    def _mouth_loop(self):
+        """Mouth-hole boundary loop of the template. FLAME 2020 has two boundary loops: the
+        neck (largest extent) and the mouth. After dropping the neck loop, the mouth is the
+        most central remaining loop."""
         V, F, loops = self._template_loops()
         if len(loops) < 2:
             raise RuntimeError(
@@ -172,8 +170,27 @@ class FLAME(nn.Module):
             )
         loops = sorted(loops, key=lambda loop: np.ptp(V[loop], 0).max())[:-1]
         mouth = min(loops, key=lambda loop: abs(V[loop, 0].mean()) + 0.01 * V[loop, 1].mean())
+        return V, F, mouth
+
+    def _derive_lips(self, hops=3):
+        """Lip region = mouth-hole boundary loop grown by `hops` edge hops."""
+        V, F, mouth = self._mouth_loop()
         idx, _ = M.k_ring(F, len(V), mouth, hops)
         return idx
+
+    def lip_paint_weight(self, full=7, fade=2):
+        """Per-vertex lip-colour weight [N_FLAME_VERTICES] in [0, 1] for painting albedo.
+
+        The template's edge rings around the mouth hole follow the lip outline: rings up to
+        `full` cover the visible red of the lips (vermilion), and the weight fades to skin
+        over the next `fade` rings (the vermilion border). region("lips") is narrower (the
+        inner curl and the lip edge) and is used for geometry, not for colour.
+        """
+        V, F, mouth = self._mouth_loop()
+        idx, hop = M.k_ring(F, len(V), mouth, full + fade)
+        weight = np.zeros(N_FLAME_VERTICES)
+        weight[idx] = np.clip((full + fade - hop) / fade, 0, 1)
+        return weight
 
     def _derive_face(self):
         """Front of the head (vertices with z above the 40th percentile); used for plots."""

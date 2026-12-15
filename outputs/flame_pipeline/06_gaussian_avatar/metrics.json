@@ -10,28 +10,28 @@
   "holdout": [
     "photo_03.png"
   ],
-  "final_train_loss": 0.012315085530281067,
+  "final_train_loss": 0.011302076261490584,
   "holdout_photo_03.png": {
-    "mesh_albedo_sh_psnr": 25.440408341963767,
-    "mesh_albedo_sh_ssim": 0.9534623622894287,
-    "gaussian_psnr": 27.427430144278432,
-    "gaussian_ssim": 0.9559797644615173,
-    "eval_pixels": 19595,
+    "mesh_albedo_sh_psnr": 26.225507509433736,
+    "mesh_albedo_sh_ssim": 0.9559972882270813,
+    "gaussian_psnr": 27.826567255618897,
+    "gaussian_ssim": 0.9562364220619202,
+    "eval_pixels": 19538,
     "note": "camera/expression from step-5 landmarks, only SH lighting fitted; face pixels covered by training photos"
   },
   "pose_refinement_rotation_error_deg": {
     "photo_00.png": {
-      "step5_landmarks": 2.373843581400569,
-      "after_photometric": 2.2510381812606517
+      "step5_landmarks": 1.3371530468310346,
+      "after_photometric": 1.279159882297204
     },
     "photo_01.png": {
-      "step5_landmarks": 4.6615712075689055,
-      "after_photometric": 4.364768772763558
+      "step5_landmarks": 2.8674082827473906,
+      "after_photometric": 2.6160081573551954
     },
     "photo_02.png": {
-      "step5_landmarks": 2.617469899730658,
-      "after_photometric": 2.5357043993701205
+      "step5_landmarks": 3.3280942721741305,
+      "after_photometric": 3.2517102558223696
     }
   },
-  "seconds": 1112.0753996372223
+  "seconds": 1481.4230630397797
 }

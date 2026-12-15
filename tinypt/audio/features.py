@@ -1,26 +1,66 @@
-"""Audio feature extraction: MFCC (librosa) or wav2vec 2.0 (transformers)."""
+"""Audio feature extraction: MFCC (librosa) or a frozen self-supervised speech model
+(transformers).
+
+Features:
+    mfcc          40 MFCCs + deltas, [T, 80] at 100 Hz
+    wav2vec2      last layer of wav2vec 2.0 fine-tuned for speech recognition, [T, 768] at 50 Hz
+    *_mix         all 13 hidden states (CNN output + 12 Transformer layers) of a base model,
+                  [T, 13, 768] at 50 Hz, each layer normalised per frame (layer norm without
+                  weights) and stored as float16; the training step learns a weighted mix
+                  of the layers (as in the SUPERB benchmark, Yang et al. 2021)
+        wav2vec2_mix  the same model as wav2vec2
+        hubert_mix    HuBERT base (Hsu et al. 2021)
+        wavlm_mix     WavLM base+ (Chen et al. 2022)
+"""
 
 import numpy as np
 
 SAMPLE_RATE = 16000
 WAV2VEC2_MODEL = "facebook/wav2vec2-base-960h"
-WAV2VEC2_RATE = 50.0  # output frames per second
+SSL_RATE = 50.0  # output frames per second of the self-supervised models
+WAV2VEC2_RATE = SSL_RATE
 MFCC_RATE = 100.0
 
+# name -> (Hugging Face model, keep all layers, normalise the waveform to zero mean and
+# unit variance: do_normalize of the model's Hugging Face preprocessor config)
+SSL_FEATURES = {
+    "wav2vec2": (WAV2VEC2_MODEL, False, True),
+    "wav2vec2_mix": (WAV2VEC2_MODEL, True, True),
+    "hubert_mix": ("facebook/hubert-base-ls960", True, True),
+    "wavlm_mix": ("microsoft/wavlm-base-plus", True, False),
+}
+FEATURES = ["mfcc", *SSL_FEATURES]
 
-def wav2vec2_features(audio_list, device="cpu", name=WAV2VEC2_MODEL):
-    """Frozen wav2vec 2.0 hidden states ([T, 768] at 50 Hz) for a list of 16 kHz waveforms."""
+
+def ssl_features(audio_list, kind, device="cpu"):
+    """Hidden states of a frozen self-supervised speech model for a list of 16 kHz waveforms:
+    [T, 768] (last layer) or [T, n_layers, 768] (all layers, float16) at 50 Hz."""
     import torch
-    from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2Model
+    import torch.nn.functional as F
+    from transformers import AutoModel
 
-    extractor = Wav2Vec2FeatureExtractor.from_pretrained(name)
-    model = Wav2Vec2Model.from_pretrained(name).to(device).eval()
+    name, all_layers, normalize = SSL_FEATURES[kind]
+    model = AutoModel.from_pretrained(name).to(device).eval()
     out = []
     with torch.no_grad():
         for x in audio_list:
-            values = extractor(x, sampling_rate=SAMPLE_RATE, return_tensors="pt").input_values
-            out.append(model(values.to(device)).last_hidden_state[0].float().cpu().numpy())
-    return out, WAV2VEC2_RATE
+            x = np.asarray(x, np.float32)
+            if normalize:  # as Wav2Vec2FeatureExtractor(do_normalize=True)
+                x = (x - x.mean()) / np.sqrt(x.var() + 1e-7)
+            values = torch.from_numpy(x)[None].to(device)
+            if all_layers:
+                hidden = model(values, output_hidden_states=True).hidden_states
+                h = torch.stack(hidden, 2)[0].float()  # [T, n_layers, 768]
+                h = F.layer_norm(h, h.shape[-1:])
+                out.append(h.half().cpu().numpy())
+            else:
+                out.append(model(values).last_hidden_state[0].float().cpu().numpy())
+    return out, SSL_RATE
+
+
+def wav2vec2_features(audio_list, device="cpu"):
+    """Frozen wav2vec 2.0 last hidden state ([T, 768] at 50 Hz)."""
+    return ssl_features(audio_list, "wav2vec2", device)
 
 
 def mfcc_features(audio_list):
@@ -36,70 +76,18 @@ def mfcc_features(audio_list):
 
 
 def extract_features(audio_list, kind, device="cpu"):
-    if kind == "wav2vec2":
-        return wav2vec2_features(audio_list, device)
-    return mfcc_features(audio_list)
+    if kind == "mfcc":
+        return mfcc_features(audio_list)
+    if kind not in SSL_FEATURES:
+        raise ValueError(f"unknown audio feature {kind!r}; choose from {FEATURES}")
+    return ssl_features(audio_list, kind, device)
 
 
 def resample_features(feat, rate, n_frames, fps):
-    """Linearly interpolate a [T, C] feature sequence sampled at `rate` onto n_frames at fps."""
+    """Linearly interpolate a [T, ...] feature sequence sampled at `rate` onto n_frames at
+    fps. The dtype is kept."""
     t_src = np.arange(len(feat)) / rate
     t_dst = np.arange(n_frames) / fps
     idx = np.clip(np.searchsorted(t_src, t_dst) - 1, 0, len(feat) - 2)
-    w = np.clip((t_dst - t_src[idx]) * rate, 0, 1)[:, None]
-    return ((1 - w) * feat[idx] + w * feat[idx + 1]).astype(np.float32)
-
-
-def video_frame_features(wav_path, fps=25, kind="mfcc", sr=SAMPLE_RATE, n_frames=None):
-    """Per-video-frame features of a wav file (used by the video baseline).
-
-    mfcc: 26 MFCCs + deltas + delta-deltas + log energy (79-d), one window per frame.
-    wav2vec2: 768-d hidden states interpolated to the frame rate.
-    """
-    import librosa
-
-    y, _ = librosa.load(str(wav_path), sr=sr, mono=True)
-    y = y / (np.sqrt((y**2).mean()) + 1e-8) * 0.1  # RMS-normalise loudness
-    hop = int(round(sr / fps))
-    n_out = 1 + len(y) // hop
-    if kind == "mfcc":
-        mel = librosa.feature.melspectrogram(
-            y=y, sr=sr, n_fft=1024, hop_length=hop, n_mels=40, fmax=8000
-        )
-        log_mel = librosa.power_to_db(mel, ref=1.0, amin=1e-10, top_db=None)
-        mfcc = librosa.feature.mfcc(S=log_mel, n_mfcc=26)
-        d1 = librosa.feature.delta(mfcc, width=5, mode="nearest")
-        d2 = librosa.feature.delta(mfcc, order=2, width=5, mode="nearest")
-        energy = librosa.power_to_db(
-            librosa.feature.rms(y=y, frame_length=1024, hop_length=hop) ** 2 + 1e-10
-        )
-        feats = np.concatenate([mfcc, d1, d2, energy], 0).T
-    elif kind == "wav2vec2":
-        import torch
-        from scipy.interpolate import interp1d
-        from transformers import Wav2Vec2Model
-
-        model = Wav2Vec2Model.from_pretrained(WAV2VEC2_MODEL).eval()
-        x = torch.tensor((y - y.mean()) / (y.std() + 1e-7), dtype=torch.float32)[None]
-        with torch.no_grad():
-            hidden = model(x).last_hidden_state[0].numpy()
-        t_in = np.arange(len(hidden)) * 0.02 + 0.0125
-        t_out = np.arange(n_out) / fps
-        feats = interp1d(
-            t_in, hidden, axis=0, bounds_error=False, fill_value=(hidden[0], hidden[-1])
-        )(t_out)
-    else:
-        raise ValueError(f"unknown audio feature: {kind}")
-    feats = feats.astype(np.float32)
-    if n_frames is None:
-        return feats
-    if len(feats) >= n_frames:
-        return feats[:n_frames]
-    return np.concatenate([feats, np.repeat(feats[-1:], n_frames - len(feats), 0)], 0)
-
-
-def context_windows(feats, context):
-    """[T, D] -> [T, 2 * context + 1, D] sliding windows with edge padding."""
-    padded = np.pad(feats, ((context, context), (0, 0)), mode="edge")
-    idx = np.arange(len(feats))[:, None] + np.arange(2 * context + 1)[None]
-    return padded[idx]
+    w = np.clip((t_dst - t_src[idx]) * rate, 0, 1).reshape(-1, *([1] * (feat.ndim - 1)))
+    return ((1 - w) * feat[idx] + w * feat[idx + 1]).astype(feat.dtype)

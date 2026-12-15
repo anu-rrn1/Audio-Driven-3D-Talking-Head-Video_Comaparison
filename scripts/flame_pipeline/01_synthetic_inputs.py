@@ -53,7 +53,7 @@ def main():
     beta[0, :20] = torch.tensor(rng.normal(0, 1.0, 20), dtype=torch.float32)
     with torch.no_grad():
         V_neutral = flame(beta)[0][0].numpy().astype(np.float64)
-    albedo = R.procedural_albedo(V_template, F, flame.region("lips"), rng)
+    albedo = R.procedural_albedo(V_template, F, flame.lip_paint_weight(), rng)
     mesh_out = ROOT / args.mesh_out
     ensure_dir(mesh_out.parent)
     M.save_obj(mesh_out, V_neutral, F)

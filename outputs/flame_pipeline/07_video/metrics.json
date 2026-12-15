@@ -2,10 +2,10 @@
   "audio": "FaceTalk_170809_00138_TA sentences 2,7,1 (test speaker)",
   "seconds": 10.460125,
   "frames": 314,
-  "model": "outputs/flame_pipeline/04b_audio2motion_v1_better_lip_error/audio2motion.pt",
-  "articulation_gain": 1.62,
-  "lve_mm_without_gain": 5.7410623285096385,
-  "lve_mm": 5.594395842597966,
+  "model": "outputs/flame_pipeline/04b_audio2motion_v3_wavlm_mix_ensemble/audio2motion.pt",
+  "articulation_gain": 1.31,
+  "lve_mm_without_gain": 4.8578144907410685,
+  "lve_mm": 4.67699365751079,
   "lve_mean_pose_mm": 6.376231776051836,
   "note": "LVE = max lip-vertex error per frame (speech frames only), vs PCA-128 reconstruction of the recorded scan",
   "subtitles": [
@@ -14,16 +14,21 @@
     "She had your dark suit in greasy washwater all year"
   ],
   "jaw_angle_range_rad": [
-    -0.035,
-    0.08
+    -0.025,
+    0.09499999999999999
   ],
   "lip_gap_mm": {
-    "pred_mean": 18.78900718688965,
-    "pred_std": 2.8844234943389893,
+    "pred_mean": 19.9810791015625,
+    "pred_std": 3.5428121089935303,
     "gt_mean": 23.399219512939453,
     "gt_std": 4.514124870300293,
-    "corr": 0.6376084863511664
+    "corr": 0.8527411237500316,
+    "temporal_misalignment": {
+      "mtm_ms": 35.08771929824562,
+      "offset_ms": -10.526315789473685,
+      "n_events": 57
+    }
   },
-  "render_seconds_per_frame": 0.966547125084385,
-  "total_seconds": 653.3395686149597
+  "render_seconds_per_frame": 1.0197943107337708,
+  "total_seconds": 804.2516689300537
 }

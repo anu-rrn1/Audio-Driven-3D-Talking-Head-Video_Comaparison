@@ -5,8 +5,12 @@ displacements (see tinypt.audio.vocaset for the motion representation).
         -> + speaker style token + sinusoidal positions
         -> non-causal Transformer encoder -> PCA coefficients [B, T, K]
 
+Multi-layer features [B, T, L, C] (tinypt.audio.features, "*_mix") are first reduced to
+[B, T, C] by a learned softmax-weighted sum over the L layers.
+
 One learned style token per training speaker plus a "neutral" token (the last index),
-which is used for unseen speakers and for new audio.
+which is used for unseen speakers and for new audio. Audio2MotionEnsemble averages the
+predictions of several trained models (e.g. the same configuration with different seeds).
 """
 
 import math
@@ -33,9 +37,13 @@ class PositionalEncoding(nn.Module):
 
 
 class Audio2Motion(nn.Module):
-    def __init__(self, in_dim, k=128, n_styles=8, d=256, layers=4, heads=4, dropout=0.1):
+    def __init__(
+        self, in_dim, k=128, n_styles=8, d=256, layers=4, heads=4, dropout=0.1, n_feat_layers=1
+    ):
         super().__init__()
         self.n_styles = n_styles
+        if n_feat_layers > 1:  # starts as the plain average of the layers
+            self.layer_logits = nn.Parameter(torch.zeros(n_feat_layers))
         self.inp = nn.Sequential(nn.Linear(in_dim, d), nn.GELU(), nn.Dropout(dropout))
         self.conv = nn.Conv1d(d, d, 5, padding=2)
         self.style = nn.Embedding(n_styles + 1, d)
@@ -56,33 +64,75 @@ class Audio2Motion(nn.Module):
     def neutral_style(self):
         return self.n_styles
 
+    @property
+    def layer_weights(self):
+        """Learned weight of each feature layer (None for single-layer features)."""
+        if not hasattr(self, "layer_logits"):
+            return None
+        return self.layer_logits.detach().softmax(0).cpu().numpy()
+
     def forward(self, feat, style, pad_mask=None):
+        if feat.dim() == 4:
+            feat = torch.einsum("btlc,l->btc", feat, self.layer_logits.softmax(0))
         h = self.inp(feat)
         h = h + self.conv(h.transpose(1, 2)).transpose(1, 2)
         h = self.pos(h + self.style(style)[:, None])
         return self.c_mean + self.c_std * self.out(self.enc(h, src_key_padding_mask=pad_mask))
 
 
-def load_audio2motion(path, device="cpu"):
-    """Load a checkpoint written by the training script. Returns (model in eval mode, ckpt)."""
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+class Audio2MotionEnsemble(nn.Module):
+    """Mean of the PCA coefficients predicted by several Audio2Motion models. The coefficients
+    map linearly to vertices, so this is also the mean of the predicted meshes."""
+
+    def __init__(self, members):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+
+    @property
+    def neutral_style(self):
+        return self.members[0].neutral_style
+
+    @property
+    def c_mean(self):
+        """Training mean pose; identical for all members (same training data)."""
+        return self.members[0].c_mean
+
+    def forward(self, feat, style, pad_mask=None):
+        return torch.stack([m(feat, style, pad_mask) for m in self.members]).mean(0)
+
+
+def build_audio2motion(ckpt):
+    """An untrained Audio2Motion with the architecture stored in a checkpoint."""
     args = ckpt["args"]
-    model = Audio2Motion(
+    return Audio2Motion(
         ckpt["in_dim"],
         ckpt["k"],
         len(ckpt["train_spk"]),
         args.get("d", 256),
         args.get("layers", 4),
         dropout=args.get("dropout", 0.1),
+        n_feat_layers=ckpt.get("n_feat_layers", 1),
     )
-    model.load_state_dict(ckpt["model"])
-    return model.eval(), ckpt
+
+
+def load_audio2motion(path, device="cpu"):
+    """Load a checkpoint written by the training script: one model ("model") or an ensemble
+    ("members"). Returns (model in eval mode, ckpt). Both expose neutral_style and c_mean."""
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    states = ckpt["members"] if "members" in ckpt else [ckpt["model"]]
+    members = []
+    for state in states:
+        member = build_audio2motion(ckpt)
+        member.load_state_dict(state)
+        members.append(member)
+    model = members[0] if "model" in ckpt else Audio2MotionEnsemble(members)
+    return model.to(device).eval(), ckpt
 
 
 @torch.no_grad()
 def predict_coefficients(model, feats):
     """PCA coefficients [T, K] for features already resampled to MOTION_FPS, neutral style."""
-    x = torch.tensor(feats)[None]
+    x = torch.tensor(feats, dtype=torch.float32)[None]
     return model(x, torch.tensor([model.neutral_style]))[0].numpy()
 
 

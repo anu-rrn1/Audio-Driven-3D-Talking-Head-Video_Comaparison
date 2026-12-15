@@ -1,0 +1,300 @@
+{
+  "test": {
+    "lve_mm": 4.738205909729004,
+    "lve_zero_mm": 6.734046459197998,
+    "lve_meanpose_mm": 5.706100940704346,
+    "jaw_mode_corr": 0.7034683313233981,
+    "jaw_amplitude_ratio": 0.4861610531806946,
+    "lipgap_corr": 0.7121981336742311,
+    "lipgap_std_ratio": 0.48999497294425964,
+    "frames": 9118,
+    "mtm": {
+      "mtm_ms": 74.76447266314314,
+      "offset_ms": 28.536929534292696,
+      "clips": 79,
+      "events": 1501
+    }
+  },
+  "val": {
+    "lve_mm": 3.7650463581085205,
+    "lve_zero_mm": 5.231523513793945,
+    "lve_meanpose_mm": 4.743618488311768,
+    "jaw_mode_corr": 0.7189303160442103,
+    "jaw_amplitude_ratio": 0.6794160604476929,
+    "lipgap_corr": 0.6776814343390798,
+    "lipgap_std_ratio": 0.6118696928024292,
+    "frames": 10057,
+    "mtm": {
+      "mtm_ms": 70.57053255954415,
+      "offset_ms": 21.791803950542295,
+      "clips": 80,
+      "events": 1377
+    }
+  },
+  "n_models": 5,
+  "representation_floor_lve_mm": 0.81,
+  "pca_explained_variance": 0.9861488938331604,
+  "feature": "wav2vec2",
+  "epochs": 150,
+  "train_seconds": 887.6639692783356,
+  "args": {
+    "data": "/kaggle/input/datasets/nanuradhar/tiny-pointtalk-04b-dataset/data/vocaset_motion/vocaset_motion.npz",
+    "out": "/kaggle/working/04b_feature_seed_sweep/04b_wav2vec2_seeds5",
+    "cache_dir": "/tmp/feature_cache",
+    "feature": "wav2vec2",
+    "epochs": 150,
+    "bs": 16,
+    "lr": 0.0003,
+    "mix_lr_scale": 30.0,
+    "d": 256,
+    "layers": 4,
+    "dropout": 0.1,
+    "wd": 0.01,
+    "w_amp": 0.0,
+    "speeds": "1.0",
+    "time_mask": 0,
+    "neutral_p": 0.15,
+    "quick": false,
+    "seed": 0,
+    "seeds": 5
+  },
+  "note": "LVE vs PCA-128 reconstruction of the scans; unseen test speakers, neutral style; test/val are the ensemble when n_models > 1, articulation gain 1",
+  "single_models": {
+    "val": {
+      "lve_mm": {
+        "mean": 3.8514944553375243,
+        "std": 0.036226590262665906
+      },
+      "jaw_mode_corr": {
+        "mean": 0.6967037650731095,
+        "std": 0.007989194715216728
+      },
+      "lipgap_corr": {
+        "mean": 0.660301320736307,
+        "std": 0.016534842652860773
+      },
+      "lipgap_std_ratio": {
+        "mean": 0.6290799617767334,
+        "std": 0.03088751860349173
+      },
+      "mtm_ms": {
+        "mean": 80.3972686300285,
+        "std": 8.680800353507502
+      }
+    },
+    "test": {
+      "lve_mm": {
+        "mean": 4.8118971824646,
+        "std": 0.04478524511780853
+      },
+      "jaw_mode_corr": {
+        "mean": 0.6788634857305945,
+        "std": 0.014882544590309275
+      },
+      "lipgap_corr": {
+        "mean": 0.6892796338114726,
+        "std": 0.014703685811900848
+      },
+      "lipgap_std_ratio": {
+        "mean": 0.5065013766288757,
+        "std": 0.012788497522115532
+      },
+      "mtm_ms": {
+        "mean": 83.36755089107632,
+        "std": 10.215933214732036
+      }
+    }
+  },
+  "per_seed": [
+    {
+      "seed": 0,
+      "best_epoch": 38,
+      "train_seconds": 175.74951767921448,
+      "val": {
+        "lve_mm": 3.8638274669647217,
+        "lve_zero_mm": 5.231523513793945,
+        "lve_meanpose_mm": 4.743618488311768,
+        "jaw_mode_corr": 0.6908373803595217,
+        "jaw_amplitude_ratio": 0.655565619468689,
+        "lipgap_corr": 0.6746061903873726,
+        "lipgap_std_ratio": 0.5839604139328003,
+        "frames": 10057,
+        "mtm": {
+          "mtm_ms": 68.41621434163457,
+          "offset_ms": 17.1850086762167,
+          "clips": 80,
+          "events": 1377
+        }
+      },
+      "test": {
+        "lve_mm": 4.884936332702637,
+        "lve_zero_mm": 6.734046459197998,
+        "lve_meanpose_mm": 5.706100940704346,
+        "jaw_mode_corr": 0.6824004045826875,
+        "jaw_amplitude_ratio": 0.48642900586128235,
+        "lipgap_corr": 0.6789250326082991,
+        "lipgap_std_ratio": 0.5022541284561157,
+        "frames": 9118,
+        "mtm": {
+          "mtm_ms": 73.35143215629193,
+          "offset_ms": 29.736542207702065,
+          "clips": 79,
+          "events": 1501
+        }
+      },
+      "layer_weights": null
+    },
+    {
+      "seed": 1,
+      "best_epoch": 19,
+      "train_seconds": 176.97265219688416,
+      "val": {
+        "lve_mm": 3.8388094902038574,
+        "lve_zero_mm": 5.231523513793945,
+        "lve_meanpose_mm": 4.743618488311768,
+        "jaw_mode_corr": 0.6877788835222695,
+        "jaw_amplitude_ratio": 0.7118523716926575,
+        "lipgap_corr": 0.6471752354979557,
+        "lipgap_std_ratio": 0.6093897819519043,
+        "frames": 10057,
+        "mtm": {
+          "mtm_ms": 89.87056400285196,
+          "offset_ms": 16.621405764681903,
+          "clips": 80,
+          "events": 1377
+        }
+      },
+      "test": {
+        "lve_mm": 4.816417694091797,
+        "lve_zero_mm": 6.734046459197998,
+        "lve_meanpose_mm": 5.706100940704346,
+        "jaw_mode_corr": 0.6601378771754902,
+        "jaw_amplitude_ratio": 0.5153830051422119,
+        "lipgap_corr": 0.6808888834909862,
+        "lipgap_std_ratio": 0.4877470135688782,
+        "frames": 9118,
+        "mtm": {
+          "mtm_ms": 92.80073108089358,
+          "offset_ms": 27.599947866720274,
+          "clips": 79,
+          "events": 1501
+        }
+      },
+      "layer_weights": null
+    },
+    {
+      "seed": 2,
+      "best_epoch": 37,
+      "train_seconds": 179.24225068092346,
+      "val": {
+        "lve_mm": 3.7891793251037598,
+        "lve_zero_mm": 5.231523513793945,
+        "lve_meanpose_mm": 4.743618488311768,
+        "jaw_mode_corr": 0.7105025621844663,
+        "jaw_amplitude_ratio": 0.6820468902587891,
+        "lipgap_corr": 0.6853602819236343,
+        "lipgap_std_ratio": 0.6262205243110657,
+        "frames": 10057,
+        "mtm": {
+          "mtm_ms": 71.56092989436851,
+          "offset_ms": 12.068951537798288,
+          "clips": 80,
+          "events": 1377
+        }
+      },
+      "test": {
+        "lve_mm": 4.808574676513672,
+        "lve_zero_mm": 6.734046459197998,
+        "lve_meanpose_mm": 5.706100940704346,
+        "jaw_mode_corr": 0.7046307799424536,
+        "jaw_amplitude_ratio": 0.4813699424266815,
+        "lipgap_corr": 0.718377705348719,
+        "lipgap_std_ratio": 0.5015190839767456,
+        "frames": 9118,
+        "mtm": {
+          "mtm_ms": 68.85028012638726,
+          "offset_ms": 18.6439066358603,
+          "clips": 79,
+          "events": 1501
+        }
+      },
+      "layer_weights": null
+    },
+    {
+      "seed": 3,
+      "best_epoch": 20,
+      "train_seconds": 178.04918503761292,
+      "val": {
+        "lve_mm": 3.8970065116882324,
+        "lve_zero_mm": 5.231523513793945,
+        "lve_meanpose_mm": 4.743618488311768,
+        "jaw_mode_corr": 0.6998616609216336,
+        "jaw_amplitude_ratio": 0.6941484212875366,
+        "lipgap_corr": 0.6501758168979785,
+        "lipgap_std_ratio": 0.6678634285926819,
+        "frames": 10057,
+        "mtm": {
+          "mtm_ms": 85.33879408386599,
+          "offset_ms": 27.054870065598504,
+          "clips": 80,
+          "events": 1377
+        }
+      },
+      "test": {
+        "lve_mm": 4.8056559562683105,
+        "lve_zero_mm": 6.734046459197998,
+        "lve_meanpose_mm": 5.706100940704346,
+        "jaw_mode_corr": 0.6770660002675861,
+        "jaw_amplitude_ratio": 0.4932308495044708,
+        "lipgap_corr": 0.6828618527980511,
+        "lipgap_std_ratio": 0.5244676470756531,
+        "frames": 9118,
+        "mtm": {
+          "mtm_ms": 92.88737928077902,
+          "offset_ms": 26.251494432029574,
+          "clips": 79,
+          "events": 1501
+        }
+      },
+      "layer_weights": null
+    },
+    {
+      "seed": 4,
+      "best_epoch": 22,
+      "train_seconds": 177.65036368370056,
+      "val": {
+        "lve_mm": 3.868649482727051,
+        "lve_zero_mm": 5.231523513793945,
+        "lve_meanpose_mm": 4.743618488311768,
+        "jaw_mode_corr": 0.6945383383776569,
+        "jaw_amplitude_ratio": 0.7637959718704224,
+        "lipgap_corr": 0.6441890789745937,
+        "lipgap_std_ratio": 0.6579656600952148,
+        "frames": 10057,
+        "mtm": {
+          "mtm_ms": 86.7998408274215,
+          "offset_ms": 3.3027992500885914,
+          "clips": 80,
+          "events": 1377
+        }
+      },
+      "test": {
+        "lve_mm": 4.743901252746582,
+        "lve_zero_mm": 6.734046459197998,
+        "lve_meanpose_mm": 5.706100940704346,
+        "jaw_mode_corr": 0.6700823666847553,
+        "jaw_amplitude_ratio": 0.54570472240448,
+        "lipgap_corr": 0.6853446948113073,
+        "lipgap_std_ratio": 0.5165190100669861,
+        "frames": 9118,
+        "mtm": {
+          "mtm_ms": 88.94793181102986,
+          "offset_ms": 21.992017139281977,
+          "clips": 79,
+          "events": 1501
+        }
+      },
+      "layer_weights": null
+    }
+  ]
+}

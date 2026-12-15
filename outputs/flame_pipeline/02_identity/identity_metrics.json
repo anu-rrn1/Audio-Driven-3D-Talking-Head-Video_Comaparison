@@ -22,8 +22,13 @@
     "boundary_loops_after": 2
   },
   "proxies": {
-    "cavity": 97,
-    "lower_teeth": 32,
-    "upper_teeth": 32
-  }
+    "cavity": 193,
+    "lower_gums": 708,
+    "lower_teeth": 1036,
+    "tongue": 258,
+    "upper_gums": 732,
+    "upper_teeth": 1036
+  },
+  "n_teeth": 28,
+  "proxy_leak_pixels": 0
 }

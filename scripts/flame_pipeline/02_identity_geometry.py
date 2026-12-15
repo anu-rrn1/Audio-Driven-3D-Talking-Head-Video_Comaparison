@@ -5,7 +5,9 @@
     -> normals and cotangent mean curvature
     -> mouth region: FLAME lip region grown by a k-ring breadth-first search
     -> red-green refinement of the mouth region as a sparse operator (follows the FLAME rig)
-    -> mouth-cavity and teeth proxy geometry skinned to the neck / jaw joints
+    -> mouth proxies: oral cavity, 28 teeth with gums and a tongue, sized from average
+       adult anatomy, skinned to the neck (upper teeth) / jaw (lower teeth, tongue) joints
+    -> renders of the open mouth; check that no proxy shows through the skin
 
 Outputs: data/identity/{identity.npz, refine_S.npz}, outputs/flame_pipeline/02_identity/
 
@@ -18,10 +20,12 @@ Usage:
 import argparse
 from pathlib import Path
 
+import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy.sparse as sp
 import torch
+from PIL import Image
 
 from tinypt import visualization as viz
 from tinypt.config import FLAME_OUTPUTS, IDENTITY_DIR, ROOT, ensure_dir, load_config
@@ -30,6 +34,11 @@ from tinypt.geometry import mesh as M
 from tinypt.geometry import mouth as MO
 from tinypt.geometry.registration import register_identity
 from tinypt.io_utils import save_json
+from tinypt.rendering import rasterizer as R
+
+MOUTH_JAW = [0.0, 0.15, 0.3]  # jaw opening (rad) of the mouth renders
+MOUTH_VIEWS = [(0, 3), (30, 3), (0, -15)]  # (yaw, pitch) in degrees
+SKIN = (0.80, 0.62, 0.52)
 
 
 def parse_args():
@@ -131,9 +140,6 @@ def save_figures(
     V_ref,
     F_ref,
     ref_tri,
-    proxy_P,
-    proxy_F,
-    part,
     scan,
 ):
     n = len(V_id)
@@ -175,18 +181,6 @@ def save_figures(
     fig.suptitle("Adaptive refinement of the mouth region (conforming, no T-junctions)")
     viz.save_figure(fig, out / "03_mouth_refinement.png")
 
-    V_all = viz.flame_to_img(np.concatenate([V_id, proxy_P]))
-    part_value = np.select([part == "cavity", part == "upper_teeth"], [0.5, 1.0], 0.8)
-    colors = np.concatenate([np.zeros(n), part_value])
-    viz.mesh_views(
-        V_all,
-        np.concatenate([F[region_tri], proxy_F]),
-        colors,
-        out / "04_mouth_proxies.png",
-        "lips + cavity + teeth proxies",
-        vmax_pct=100,
-    )
-
     if scan is not None:
         Vs, Fs, reg = scan
         s, R, t = reg["sim"]
@@ -208,6 +202,58 @@ def save_figures(
         "Identity mesh (rotate me)",
         highlight=region_idx,
     )
+
+
+def mouth_renders(cfg, beta, offsets, V_id, loop, proxy_P, proxy_W, proxy_F, part, path, S=256):
+    """Renders of the rigged head with its mouth proxies: top row the teeth, gums and tongue
+    alone, then one row per jaw opening, in MOUTH_VIEWS. Returns the number of pixels where
+    a proxy is drawn in front of the outside of the skin (it should be 0)."""
+    flame = load_flame(cfg)
+    n, n_faces = len(V_id), len(flame.faces)
+    flame.add_proxy(proxy_P, proxy_W, proxy_F)
+    F = flame.faces
+    offsets = torch.cat([offsets, torch.zeros(len(proxy_P), 3)])
+    colors = np.concatenate([np.tile(SKIN, (n, 1)), [MO.PROXY_ALBEDO[p] for p in part]])
+    no_cavity = F[n_faces:][part[F[n_faces:].max(1) - n] != "cavity"]
+    centre, width = V_id[loop].mean(0), np.ptp(V_id[loop, 0])
+    dist = 0.5
+
+    def camera(yaw, pitch):
+        rot = R.rotmat([0, np.radians(yaw), 0]) @ R.rotmat([np.radians(pitch), 0, 0])
+        rvec = cv2.Rodrigues(rot)[0].ravel()
+        return rvec, -(R.C_FLIP @ rot) @ centre + [0, 0, dist], S * dist / (1.8 * width)
+
+    def tile(img, text):
+        img = img.copy()
+        cv2.putText(img, text, (5, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (30, 30, 30), 1, cv2.LINE_AA)
+        return img
+
+    rows, leak = [], 0
+    for r, jaw in enumerate([MOUTH_JAW[1]] + MOUTH_JAW):
+        with torch.no_grad():
+            pose = flame.jaw_pose(torch.tensor([[jaw, 0.0, 0.0]]))
+            V = flame(beta[None], None, pose, offsets)[0][0].numpy().astype(np.float64)
+        row = []
+        for yaw, pitch in MOUTH_VIEWS:
+            rvec, t, f = camera(yaw, pitch)
+            if r == 0:
+                img = R.render(V, no_cavity, rvec, t, f, S, S, colors, light=(0, 0.3, 1.0))[0]
+                row.append(tile(img, f"teeth, gums, tongue  jaw {jaw:.2f}"))
+                continue
+            img, fid, _, _ = R.render(V, F, rvec, t, f, S, S, colors, light=(0, 0.3, 1.0))
+            # Skin alone: a proxy pixel where the skin shows its outside is a leak.
+            uv, z = R.project(R.to_camera(V[:n], rvec, t), f, S / 2, S / 2)
+            fid_skin = R.rasterize(uv, z, F[:n_faces], S, S, cull=False)[0]
+            outside = np.zeros(fid_skin.shape, bool)
+            covered = fid_skin >= 0
+            outside[covered] = R.face_area(uv, F[:n_faces])[fid_skin[covered]] < 0
+            leaking = (fid >= n_faces) & outside
+            leak += int(leaking.sum())
+            img[leaking] = (0, 255, 0)
+            row.append(tile(img, f"jaw {jaw:.2f} rad, yaw {yaw}, pitch {pitch}"))
+        rows.append(np.concatenate(row, 1))
+    Image.fromarray(np.concatenate(rows, 0)).save(path)
+    return leak
 
 
 def main():
@@ -257,9 +303,10 @@ def main():
     S, F_ref, ref_tri, metrics["refinement"] = refine_mouth(V_id, F, in_region, mouth_cfg["refine"])
     V_ref = S @ V_id
 
-    # 5. Mouth-cavity and teeth proxies.
+    # 5. Mouth proxies: oral cavity, teeth, gums, tongue.
     proxy_P, proxy_W, proxy_F, part = MO.build_proxies(V_id, loop, split, n, mouth_cfg)
     metrics["proxies"] = {p: int((part == p).sum()) for p in np.unique(part)}
+    metrics["n_teeth"] = 2 * (len(MO.UPPER_TEETH) + len(MO.LOWER_TEETH))
 
     np.savez(
         IDENTITY_DIR / "identity.npz",
@@ -294,6 +341,10 @@ def main():
         np.concatenate([V_id, proxy_P]),
         np.concatenate([F, proxy_F]),
     )
+    renders = out / "04_mouth_proxies.png"
+    metrics["proxy_leak_pixels"] = mouth_renders(
+        cfg, beta, offsets, V_id, loop, proxy_P, proxy_W, proxy_F, part, renders
+    )
     save_json(metrics, out / "identity_metrics.json")
     print({k: v for k, v in metrics.items() if k != "registration"})
 
@@ -310,9 +361,6 @@ def main():
         V_ref,
         F_ref,
         ref_tri,
-        proxy_P,
-        proxy_F,
-        part,
         scan,
     )
     print("saved", IDENTITY_DIR / "identity.npz", "and figures in", out)

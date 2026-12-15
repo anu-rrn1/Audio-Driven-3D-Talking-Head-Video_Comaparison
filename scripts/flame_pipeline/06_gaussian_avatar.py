@@ -22,6 +22,7 @@ Usage:
 """
 
 import argparse
+import math
 import time
 
 import cv2
@@ -43,13 +44,30 @@ from tinypt.config import (
 from tinypt.flame import load_flame
 from tinypt.flame.model import N_FLAME_VERTICES, N_HEAD_VERTICES
 from tinypt.geometry import mesh as M
+from tinypt.geometry import mouth as MO
 from tinypt.io_utils import save_json
 from tinypt.metrics import ssim_torch
 from tinypt.rendering import rasterizer as R
 from tinypt.rendering.gaussian_avatar import GaussianAvatar
 
-CAVITY_ALBEDO = [0.22, 0.07, 0.07]  # dark red
-TEETH_ALBEDO = [0.88, 0.85, 0.78]  # off-white
+# Gaussian sampling weight per unit area of the mouth proxies (head faces: 0.05-1.05 by
+# photo coverage). Most of the proxy area is rarely seen (cavity walls, back teeth): these
+# weights give the mouth about 11 % of the Gaussians.
+PROXY_SAMPLING = {
+    "cavity": 0.05,
+    "upper_teeth": 0.25,
+    "lower_teeth": 0.25,
+    "upper_gums": 0.2,
+    "lower_gums": 0.2,
+    "tongue": 0.1,
+}
+# Inner curl of the lips (faces within LIP_RIM_HOPS edge hops of the mouth hole): the photos
+# barely see it, so by coverage it would get few, large Gaussians, which smear across the
+# teeth once the mouth opens. It is sampled like well-seen skin, and its Gaussians are capped
+# in size and keep the albedo propagated from the visible lip.
+LIP_RIM_HOPS = 4
+LIP_RIM_SAMPLING = 1.0
+LIP_RIM_MAX_SCALE = 1.5e-3  # metres
 LOG_EVERY = 25
 
 
@@ -131,9 +149,35 @@ class Scene:
         return dict(rvec=rvec, t=t, f=c["f"], cx=c["cx"], cy=c["cy"])
 
 
-def initial_appearance(scene, imgs, train, hold, part, F0, n_faces_total):
+def lip_rim_faces(F0, mouth_loop):
+    """Base-mesh faces touching a vertex within LIP_RIM_HOPS edge hops of the mouth hole."""
+    idx, hop = M.k_ring(F0, N_FLAME_VERTICES, mouth_loop, LIP_RIM_HOPS)
+    near = np.zeros(N_FLAME_VERTICES, dtype=bool)
+    near[idx] = True
+    return near[F0].any(1)
+
+
+def fill_unseen_albedo(albedo_v, seen, F0):
+    """Vertices no training photo sees take the mean albedo of their already-known neighbours,
+    ring by ring outwards from the seen surface (the inner lip gets the lip colour, not the
+    average skin colour). Vertices not connected to any seen one get the median."""
+    A = M.adjacency(F0, len(albedo_v))
+    albedo, known = albedo_v.copy(), seen.copy()
+    while True:
+        k = known.astype(np.float64)
+        count = A @ k
+        grow = ~known & (count > 0)
+        if not grow.any():
+            break
+        albedo[grow] = (A @ (albedo * k[:, None]))[grow] / count[grow, None]
+        known |= grow
+    albedo[~known] = np.median(albedo_v[seen], 0)
+    return albedo
+
+
+def initial_appearance(scene, imgs, train, hold, part, F0, rim):
     """Albedo and SH lighting from the training photos at the step-5 fit, the face sampling
-    weights, and the vertex samples of every photo."""
+    weights, the photo coverage per base face and the vertex samples of every photo."""
     pf, cams = scene.photo_fit, scene.cams
     samples = []
     with torch.no_grad():
@@ -153,12 +197,14 @@ def initial_appearance(scene, imgs, train, hold, part, F0, n_faces_total):
     for i in hold:  # held-out lighting: 27 numbers, least squares on its own colours
         lighting[i] = R.fit_sh(cols[i], albedo_v, Ys[i], wts[i] * (coverage > 1e-3))
 
-    albedo_proxy = np.where((part == "cavity")[:, None], CAVITY_ALBEDO, TEETH_ALBEDO)
-    fallback = np.median(albedo_v[coverage > 1e-3], 0)
-    albedo_head = np.where(coverage[:, None] > 1e-3, albedo_v, fallback)
+    albedo_proxy = np.array([MO.PROXY_ALBEDO[p] for p in part])
+    albedo_head = fill_unseen_albedo(albedo_v, coverage > 1e-3, F0)
     albedo_init = np.clip(np.concatenate([albedo_head, albedo_proxy]), 0.02, 0.98)
     seen = np.clip(coverage / max(coverage.max(), 1e-6), 0, 1)[F0].max(1)
-    face_weight = np.concatenate([0.05 + seen, np.ones(n_faces_total - len(F0))])
+    proxy_faces = scene.flame.faces[len(F0) :]
+    proxy_part = part[proxy_faces.max(1) - N_FLAME_VERTICES]
+    head_weight = np.where(rim, np.maximum(0.05 + seen, LIP_RIM_SAMPLING), 0.05 + seen)
+    face_weight = np.concatenate([head_weight, [PROXY_SAMPLING[p] for p in proxy_part]])
     return dict(
         samples=samples,
         Ys=Ys,
@@ -167,13 +213,14 @@ def initial_appearance(scene, imgs, train, hold, part, F0, n_faces_total):
         lighting=lighting,
         albedo_init=albedo_init,
         face_weight=face_weight,
+        seen=seen,
     )
 
 
 def freeze_mouth_proxies(avatar, n_base_faces):
     """Mouth-proxy Gaussians keep their initial albedo and are opaque. The photos (mouth
-    nearly closed) never show the cavity or teeth, so fitting them would only learn noise
-    that becomes visible when the mouth opens."""
+    nearly closed) never show the cavity, teeth or tongue, so fitting them would only learn
+    noise that becomes visible when the mouth opens."""
     is_proxy = avatar.tri >= n_base_faces
     avatar.opacity_logit.data[is_proxy] = 4.0
     keep = (~is_proxy).float()
@@ -182,8 +229,14 @@ def freeze_mouth_proxies(avatar, n_base_faces):
     return is_proxy
 
 
-def loss_regions(scene, imgs, foregrounds):
-    """Dilated silhouette of the fitted mesh per photo, and foreground-only targets."""
+def loss_regions(scene, imgs, foregrounds, n_base_faces):
+    """Dilated silhouette of the fitted mesh per photo minus the mouth interior, and
+    foreground-only targets.
+
+    Mouth-interior pixels (where the fitted mesh shows the cavity, teeth or tongue) are left
+    out: the frozen proxies cannot fit them, so the lip Gaussians would otherwise grow and
+    darken to paint the photo's mouth interior, and cover the teeth once the mouth opens.
+    """
     pf, cams, F = scene.photo_fit, scene.cams, scene.flame.faces
     regions, targets = [], []
     with torch.no_grad():
@@ -193,9 +246,9 @@ def loss_regions(scene, imgs, foregrounds):
             uv, z = R.project(R.to_camera(V, pf["rvec"][i], pf["t"][i]), c["f"], c["cx"], c["cy"])
             fid, _, _ = R.rasterize(uv, z, F, c["H"], c["W"], cull=False)
             silhouette = (fid >= 0).astype(np.uint8)
-            regions.append(
-                torch.tensor(cv2.dilate(silhouette, np.ones((9, 9), np.uint8)), dtype=torch.float32)
-            )
+            mouth = cv2.dilate((fid >= n_base_faces).astype(np.uint8), np.ones((5, 5), np.uint8))
+            region = cv2.dilate(silhouette, np.ones((9, 9), np.uint8)) * (1 - mouth)
+            regions.append(torch.tensor(region, dtype=torch.float32))
             targets.append(
                 torch.tensor(imgs[i] * (foregrounds[i] > 0.5)[..., None], dtype=torch.float32)
             )
@@ -242,7 +295,8 @@ def main():
     )
 
     scene = Scene(flame, beta, offsets, photo_fit, cams)
-    init = initial_appearance(scene, imgs, train, hold, identity["proxy_part"], F0, len(F))
+    rim = lip_rim_faces(F0, identity["inner_loop"])
+    init = initial_appearance(scene, imgs, train, hold, identity["proxy_part"], F0, rim)
     coverage = init["coverage"]
     with torch.no_grad():
         V_rest = flame(beta, offsets=offsets)[0][0].numpy().astype(np.float64)
@@ -251,13 +305,19 @@ def main():
         f"{args.n_gauss} Gaussians on {len(F)} triangles ({len(F) - len(F0)} mouth-proxy triangles)"
     )
     is_proxy = freeze_mouth_proxies(avatar, len(F0))
+    on_rim = torch.tensor(np.concatenate([rim, np.zeros(len(F) - len(F0), dtype=bool)]))
+    on_rim = on_rim[avatar.tri]
+    max_log_scale = torch.where(on_rim, math.log(LIP_RIM_MAX_SCALE), math.inf)[:, None]
+    with torch.no_grad():
+        avatar.log_scale.data = torch.minimum(avatar.log_scale.data, max_log_scale)
+    log(f"{int(on_rim.sum())} Gaussians on the inner lip (scale <= {LIP_RIM_MAX_SCALE * 1e3} mm)")
     # Albedo prior: Gaussians on faces the training photos barely see stay close to the
-    # inverse-rendered albedo.
-    seen_weight = torch.tensor(np.clip(init["face_weight"] - 0.05, 0, 1), dtype=torch.float32)
-    seen_weight = seen_weight[avatar.tri] * (~is_proxy).float()
+    # initial albedo.
+    seen_weight = torch.tensor(np.concatenate([init["seen"], np.zeros(len(F) - len(F0))]))
+    seen_weight = seen_weight.float()[avatar.tri] * (~is_proxy).float()
     albedo0 = torch.sigmoid(avatar.albedo_logit.detach().clone())
 
-    regions, targets, fg = loss_regions(scene, imgs, foregrounds)
+    regions, targets, fg = loss_regions(scene, imgs, foregrounds, len(F0))
 
     # Optimisation.
     deltas = dict(
@@ -329,6 +389,8 @@ def main():
         (loss + reg).backward()
         opt.step()
         sched.step()
+        with torch.no_grad():
+            avatar.log_scale.data = torch.minimum(avatar.log_scale.data, max_log_scale)
         history.append(loss.item())
         if it % LOG_EVERY == 0 or it == args.iters - 1:
             with torch.no_grad():

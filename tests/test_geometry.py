@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from tinypt.flame.model import FLAME, rodrigues
 from tinypt.geometry import mesh as M
@@ -203,9 +205,33 @@ Pp, Wp, Fp, part = MO.build_proxies(V, loop, sp_, len(V))
 Vall = np.concatenate([V, Pp])
 check("proxy weights sum to 1", np.allclose(Wp.sum(1), 1))
 check("cavity lies behind the face (z < 0)", Pp[part == "cavity", 2].max() < 1e-9)
-teeth = Fp[np.isin(Fp.min(1), np.where(part != "cavity")[0] + len(V))]
-fn, _ = M.face_normals_areas(Vall, teeth)
-check("teeth face the camera", (fn[:, 2] > 0).all())
+check("teeth, gums and tongue lie behind the face", Pp[part != "cavity", 2].max() < 0)
+check("proxy parts", set(part) == set(MO.PROXY_ALBEDO))
+joint = {"upper_teeth": MO.NECK, "upper_gums": MO.NECK, "lower_teeth": MO.JAW,
+         "lower_gums": MO.JAW, "tongue": MO.JAW}  # fmt: skip
+check(
+    "upper teeth follow the head, lower teeth and tongue the jaw",
+    all((Wp[part == p, j] == 1).all() for p, j in joint.items()),
+)
+face_part = part[Fp.max(1) - len(V)]
+
+
+def closed_outward(F_part):
+    """Every directed edge appears once with its reverse, and the enclosed volume is > 0."""
+    edges = np.concatenate([F_part[:, [0, 1]], F_part[:, [1, 2]], F_part[:, [2, 0]]])
+    fwd = {tuple(e) for e in edges}
+    paired = len(fwd) == len(edges) and all((b, a) in fwd for a, b in edges)
+    v0, v1, v2 = Vall[F_part[:, 0]], Vall[F_part[:, 1]], Vall[F_part[:, 2]]
+    return paired and np.einsum("ij,ij->", v0, np.cross(v1, v2)) > 0
+
+
+teeth_faces = Fp[np.isin(face_part, ["upper_teeth", "lower_teeth"])]
+rows, cols = teeth_faces.ravel(), np.roll(teeth_faces, 1, axis=1).ravel()
+graph = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(Vall), len(Vall)))
+crown_of = connected_components(graph, directed=False)[1][np.unique(teeth_faces)]
+check("28 separate crowns", len(np.unique(crown_of)) == 28)
+check("crowns are closed with outward normals", closed_outward(teeth_faces))
+check("tongue is closed with outward normals", closed_outward(Fp[face_part == "tongue"]))
 
 print("\nall checks passed" if check.failed == 0 else f"\n{check.failed} check(s) FAILED")
 sys.exit(check.failed > 0)

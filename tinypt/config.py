@@ -12,12 +12,9 @@ CONFIG_PATH = ROOT / "configs" / "default.yaml"
 
 DATA_DIR = ROOT / "data"
 IDENTITY_DIR = DATA_DIR / "identity"  # intermediate files of the FLAME pipeline
-PROCESSED_DIR = DATA_DIR / "processed"  # intermediate files of the video baseline
-CHECKPOINT_DIR = ROOT / "checkpoints"  # model weights of the video baseline
 
 OUTPUT_DIR = ROOT / "outputs"
 FLAME_OUTPUTS = OUTPUT_DIR / "flame_pipeline"
-BASELINE_OUTPUTS = OUTPUT_DIR / "video_baseline"
 
 
 def load_config(path=None) -> dict:

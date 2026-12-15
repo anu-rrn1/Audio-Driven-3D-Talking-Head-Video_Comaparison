@@ -81,7 +81,7 @@ def calibrate(
     for i in range(n_ids):
         beta = torch.zeros(1, flame.n_shape)
         beta[0, :20] = torch.tensor(rng.normal(0, 1, 20), dtype=torch.float32)
-        albedo = R.procedural_albedo(V_tmp, F, flame.region("lips"), rng)
+        albedo = R.procedural_albedo(V_tmp, F, flame.lip_paint_weight(), rng)
         for yaw in yaws:
             for pitch in pitches:
                 expr = torch.zeros(1, flame.n_expr)

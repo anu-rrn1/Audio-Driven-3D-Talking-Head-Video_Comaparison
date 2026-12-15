@@ -3,20 +3,13 @@ __pycache__/
 *.pyc
 *.egg-info/
 .venv/
+.ruff_cache/
 
 # Licensed or large data (see README for how to obtain it)
-data/flame/*.pkl
+data/flame/
+data/identity/
 data/vocaset/
 data/vocaset_motion/
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
 
 # Caches
 outputs/**/features_*.npz
-
-# Tool caches and large artifacts
-.ruff_cache/
-checkpoints/
-outputs/**/*.pt

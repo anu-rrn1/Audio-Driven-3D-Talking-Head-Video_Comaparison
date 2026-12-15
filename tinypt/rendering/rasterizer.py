@@ -190,9 +190,12 @@ def ambient_occlusion(V, F, n_dirs=128, res=512, tol=1.5e-3):
 # Procedural albedo for synthetic identities
 
 
-def procedural_albedo(V_tmp, F, lips_idx, rng):
+def procedural_albedo(V_tmp, F, lips, rng):
     """Per-vertex albedo painted on the FLAME template: skin with low-frequency variation,
     lips, eyebrows, eyelids, sclera / iris / pupil, baked ambient occlusion and nostrils.
+
+    `lips` is either lip vertex ids (painted fully) or a per-vertex lip weight in [0, 1]
+    (FLAME.lip_paint_weight).
 
     Defined on the template, so it transfers to any FLAME identity and expression.
     """
@@ -210,8 +213,11 @@ def procedural_albedo(V_tmp, F, lips_idx, rng):
         d = np.linalg.norm((V_tmp - (c + [0.004 * np.sign(c[0]), -0.035, 0.0]))[:, :2], axis=1)
         col *= 1 + (np.array([0.06, -0.04, -0.03]) * np.exp(-((d / 0.018) ** 2))[:, None])
 
-    lips = np.zeros(n)
-    lips[lips_idx] = 1.0
+    lips = np.asarray(lips)
+    if lips.dtype.kind in "iu":
+        weight = np.zeros(n)
+        weight[lips] = 1.0
+        lips = weight
     lip_col = np.array([0.70, 0.36, 0.37]) * tone
     col = col * (1 - lips[:, None]) + lip_col * lips[:, None]
 
