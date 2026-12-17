@@ -165,7 +165,11 @@ below what viewers notice. Correlation and lip-gap variation are in the good ran
   audio ─► WavLM (one model, frozen) ─► layer 0  ─┐
                                       layer 1  ─┤
                                       ...       ├─► weighted average ─► Audio2Motion ─► face motion
-                                      layer 12 ─┘    (13 learned weights)  (trained on VOCASET)    
+                                      layer 12 ─┘    (13 learned weights)  (trained on VOCASET)
+  Part	Whose is it?	Trained by you?
+WavLM's 95 million parameters	Microsoft (pre-trained)	No, frozen
+The 13 mixing weights	Yours	Yes, on VOCASET
+Audio2Motion Transformer	Yours	Yes, on VOCASET 
 - **Seed ensemble**: 5 models trained with different random seeds, with their predictions averaged
   (`--seeds 5`).
 - **Timing metric**: mean temporal misalignment (MTM, `tinypt/lipsync.py`) is measured in
