@@ -160,7 +160,12 @@ below what viewers notice. Correlation and lip-gap variation are in the good ran
 - **Audio features**: a learned weighted mix of all 13 layers of WavLM base+ instead of the last
   layer of wav2vec 2.0 (`--feature wavlm_mix`). The last layer of wav2vec 2.0 is tuned for
   speech-to-text and has lost much of the timing and articulation detail the mouth needs.
-  audio --> [ PART 1: WavLM ] (pre-trained by Microsoft FROZEN - not trained here) --> features --> [ PART 2: Audio2Motion ] (trained on VOCASET) --> face motion                  
+  audio --> [ PART 1: WavLM ] (pre-trained by Microsoft FROZEN - not trained here) --> features --> [ PART 2: Audio2Motion (Transformer with the layer mix, the 1D convolution)] (trained on VOCASET) --> face motion.
+  Layer mix: means mixing the 13 layers inside WavLM, not mixing WavLM with HuBERT and wav2vec 2.0.
+  audio ─► WavLM (one model, frozen) ─► layer 0  ─┐
+                                      layer 1  ─┤
+                                      ...       ├─► weighted average ─► Audio2Motion ─► face motion
+                                      layer 12 ─┘    (13 learned weights)  (trained on VOCASET)    
 - **Seed ensemble**: 5 models trained with different random seeds, with their predictions averaged
   (`--seeds 5`).
 - **Timing metric**: mean temporal misalignment (MTM, `tinypt/lipsync.py`) is measured in
