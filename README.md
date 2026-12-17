@@ -12,8 +12,6 @@ The system is a FLAME-based pipeline.
                                                         │
  identity mesh ──► 02 registration to FLAME ──► rigged identity + mouth region + cavity/teeth/tongue
                                                         │
-                    03 lip point cloud  P = B·V  ◄───────┤   (points ⇄ mesh by Laplacian editing)
-                                                        │
  VOCASET ──► 04a PCA motion basis ──► 04b Audio2Motion ──► 04c articulation gain
                                                         │
  1-5 photos ──► 05 landmark fit (pose, expression, jaw) + albedo / SH lighting
@@ -23,18 +21,22 @@ The system is a FLAME-based pipeline.
  speech audio ──────────────────────────────► 07 audio → 3D motion → rendered video
 ```
 
+Step 03 (lip point cloud) is not part of this pipeline: it was a learning trial, described in
+[Lip cloud trial](#lip-cloud-trial).
+
 ## Repository layout
 
 ```
 tinypt/                    library
-  geometry/                mesh.py, point_cloud.py, registration.py, mouth.py
+  geometry/                mesh.py, registration.py, mouth.py,
+                           point_cloud.py (lip cloud trial, step 03 only)
   flame/                   model.py (FLAME in PyTorch), landmarks.py (MediaPipe embedding)
   audio/                   features.py (wav2vec 2.0 / HuBERT / WavLM, last layer or all layers),
                            audio2motion.py (network, layer mix, seed ensemble), vocaset.py (motion dataset)
   rendering/               rasterizer.py, splatting.py, gaussian_avatar.py
   lipsync.py               lip-sync timing metric (MTM, derivative dynamic time warping)
   visualization.py, subtitles.py, metrics.py, io_utils.py, config.py
-scripts/flame_pipeline/    steps 01-07 of the pipeline
+scripts/flame_pipeline/    steps 01-07 (step 03 is the lip cloud trial; no other step uses it)
 configs/default.yaml       all hyper-parameters
 notebooks/                 Kaggle GPU training of step 4b (v3: feature sweep, 5 seeds per feature)
 tests/                     unit checks: geometry and FLAME, Audio2Motion layer mix and ensemble, MTM
@@ -72,6 +74,7 @@ External data (free registration, not redistributable):
 ```bash
 python run_pipeline.py                         # all steps of the FLAME pipeline
 python run_pipeline.py --from 05               # resume from step 05
+python run_pipeline.py --skip 03               # leave out the lip cloud trial
 ```
 
 Single steps run as scripts, e.g. `python scripts/flame_pipeline/07_generate_video.py --wav speech.wav`.
@@ -96,7 +99,7 @@ better when lower; PSNR, SSIM and correlation are better when higher.
 
 | Step | Evaluation parameters | Compared against |
 |---|---|---|
-| 02-03 Geometry | Face count and boundary loops after mouth refinement; number of teeth and mouth pixels showing through the skin (should be 0); mean vertex error of the mouth rebuilt from the lip point cloud | Jaw rig alone |
+| 02 Geometry | Face count and boundary loops after mouth refinement; number of teeth and mouth pixels showing through the skin (should be 0) | - |
 | 4a Motion representation | Mean worst-lip-vertex error on the test speakers | No motion; FLAME with 100 expression parameters |
 | 4b-4c Audio to motion | Lip vertex error (LVE); jaw-mode correlation; lip-gap variation relative to the recording; mean temporal misalignment (MTM) | Zero motion; mean pose; single model vs. ensemble of seeds |
 | 05 Photo fitting | Landmark error (px and % of inter-ocular distance); head rotation and jaw-opening error against the ground truth; lip-motion error; leave-one-photo-out PSNR | Landmark-only start (PnP); neutral mouth; baked colour average |
@@ -153,7 +156,6 @@ this version.
 | Step | Parameter | Result | Previous version | Baseline | Good |
 |---|---|---|---|---|---|
 | 02 Geometry | Teeth; mouth pixels showing through the skin | 28 teeth (with gums and tongue); 0 px | unchanged | - | 0 px |
-| 03 Lip point cloud | Mean vertex error of the mouth rebuilt from the cloud | 0.38 mm | unchanged | Jaw rig alone: 6.56 mm | below 1 mm |
 | 4a Motion representation | Mean worst-lip-vertex error (PCA, 128 components) | 0.81 mm | unchanged | No motion: 6.85 mm; FLAME-100: 3.35 mm | below 1 mm |
 | 4b Audio to motion | Test LVE; jaw-mode correlation (gain 1) | **4.01 mm; 0.83** | v1: 4.89 mm; 0.65 (v2: 4.93 mm; 0.68) | Mean pose: 5.71 mm; zero motion: 6.73 mm | below 3 mm; 0.8 or more |
 | 4c Articulation gain | Gain; lip-gap variation; LVE | **1.31; 0.85** (0.65 without gain); **3.97 mm** (4.09 mm without) | 1.62; 0.76 (0.47); 5.04 mm (4.96 mm) | Recording: 1.0 | 0.8-1.2; below 3 mm |
@@ -238,6 +240,45 @@ layers (5-7) most and nearly ignores the top layers that wav2vec 2.0 tuned for s
 (`layer_weights.png`). The three layer-mix features are within seed-to-seed noise of each other.
 WavLM was kept because it is best on the validation speakers; choosing on the test columns
 would overfit the test set. Averaging 5 seeds lowers LVE by a further 0.06-0.08 mm.
+
+## Lip cloud trial
+
+**<ins>Step 03 (lip point cloud processing) was implemented only to understand how a
+PointTalk-style lip point cloud works. It is not used to generate the video, to train the
+audio model or to compute any of the results above.</ins>**
+
+PointTalk [1] drives its talking head with a dynamic point cloud of the lips. Before choosing
+how this project would represent mouth motion, step 03 rebuilds that idea on the FLAME mesh
+to learn how such a cloud is made, how it is converted back into a mesh, and how accurate the
+round trip is. It also checks whether the cloud could serve as the motion representation.
+
+What step 03 does (`scripts/flame_pipeline/03_lip_pointcloud.py`, `tinypt/geometry/point_cloud.py`):
+
+- **Mesh → points**: dense, area-weighted samples on the refined mouth region plus the
+  inner-lip ring, reduced by farthest-point sampling to 512 points. Every point is a fixed
+  barycentric combination of mesh vertices, so the whole cloud is one sparse matrix,
+  `P = B·V`. B does not depend on the identity, so the same B gives the lip cloud of any
+  FLAME head.
+- **Points → mesh**: Laplacian editing. The mesh keeps its local shape (differential
+  coordinates) while the points pull it as soft handles; this is one sparse least-squares solve.
+- **Check**: known FLAME expression and jaw motions of the identity are turned into lip
+  clouds and back into meshes, and compared with the originals.
+
+| Parameter | Result | Baseline | Good |
+|---|---|---|---|
+| Mean vertex error of the mouth rebuilt from the cloud | 0.38 mm | Jaw rig alone: 6.56 mm | below 1 mm |
+| Chamfer distance, rebuilt vs. original cloud | 0.06 mm | - | - |
+| Points; inner-lip ring points; vertices per point in B | 512; 32; 4.9 | - | - |
+
+Figures and metrics are in `outputs/flame_pipeline/03_lip_cloud/`.
+
+Why the pipeline does not use it: VOCASET records the whole face as FLAME meshes, so the
+audio model predicts motion for the whole mesh directly (PCA basis, step 4a). That covers the
+jaw, cheeks and chin as well as the lips and needs no conversion between points and mesh. A
+lip cloud can still be computed from any predicted mesh with `P = B·V`, so step 03 remains a
+tested starting point if mouth motion ever arrives as points, for example from video
+tracking or a depth sensor. Nothing after step 03 reads its outputs, so
+`python run_pipeline.py --skip 03` gives the same results.
 
 ## Limitations
 
