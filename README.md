@@ -106,25 +106,6 @@ better when lower; PSNR, SSIM and correlation are better when higher.
 | 06 Gaussian avatar | PSNR and SSIM on the held-out photo | Textured mesh under the same protocol |
 | 07 Generation | LVE, lip-gap correlation and MTM against the recording on test-speaker sentences | Mean pose |
 
-What the main parameters mean:
-
-- **LVE (lip vertex error)**: in every frame, the largest distance between a predicted lip
-  point and the recorded one, averaged over frames. The standard lip-sync measure of VOCA
-  and FaceFormer.
-- **Jaw-mode / lip-gap correlation**: whether the mouth opens and closes at the same moments
-  as in the recording (1 = perfectly in step).
-- **Lip-gap variation**: how much the predicted mouth opening moves compared with the
-  recording (1 = as much as the real speaker).
-- **MTM (mean temporal misalignment)**: how far, in milliseconds, the predicted mouth
-  openings and closings are from the recorded ones, after aligning the two lip-gap series
-  with derivative dynamic time warping ([2]; `tinypt/lipsync.py`). A signed offset is
-  reported too: positive means the mouth moves later than in the recording. Viewers notice
-  lips that lag the speech by more than about 50 ms.
-- **Landmark error**: distance between the face landmarks MediaPipe detects in a photo and
-  the same points on the fitted 3D head.
-- **PSNR / SSIM**: how closely a render matches a real photo, pixel by pixel (PSNR, in dB)
-  and in structure (SSIM, 1 = identical). Measured on a photo that was not used for training.
-
 ### What counts as a good value
 
 The reference points are this project's own baselines and limits, so every number can be
