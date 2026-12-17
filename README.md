@@ -169,7 +169,12 @@ below what viewers notice. Correlation and lip-gap variation are in the good ran
   Part	Whose is it?	Trained by you?
 WavLM's 95 million parameters	Microsoft (pre-trained)	No, frozen
 The 13 mixing weights	Yours	Yes, on VOCASET
-Audio2Motion Transformer	Yours	Yes, on VOCASET 
+Audio2Motion Transformer	Yours	Yes, on VOCASET
+WavLM never changes; it just outputs 13 versions of the features for each moment of audio. Your model learns how much of each version to use, and it favours layers 5-7.
+
+Where HuBERT and wav2vec 2.0 come in: they were only used for comparison. You ran the same experiment separately with each one in WavLM's place, and kept WavLM because it had the lowest validation error. The three are never combined.
+
+Don't confuse it with the ensemble: that averages the outputs of 5 copies of your Audio2Motion model, trained with different random seeds. All 5 use the same WavLM features.
 - **Seed ensemble**: 5 models trained with different random seeds, with their predictions averaged
   (`--seeds 5`).
 - **Timing metric**: mean temporal misalignment (MTM, `tinypt/lipsync.py`) is measured in
