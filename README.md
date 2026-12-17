@@ -160,30 +160,44 @@ below what viewers notice. Correlation and lip-gap variation are in the good ran
 - **Audio features**: a learned weighted mix of all 13 layers of WavLM base+ instead of the last
   layer of wav2vec 2.0 (`--feature wavlm_mix`). The last layer of wav2vec 2.0 is tuned for
   speech-to-text and has lost much of the timing and articulation detail the mouth needs.
-  audio --> [ PART 1: WavLM ] (pre-trained by Microsoft FROZEN - not trained here) --> features --> [ PART 2: Audio2Motion (Transformer with the layer mix, the 1D convolution)] (trained on VOCASET) --> face motion.
-  Layer mix: means mixing the 13 layers inside WavLM, not mixing WavLM with HuBERT and wav2vec 2.0.
-  audio ─► WavLM (one model, frozen) ─► layer 0  ─┐
-                                      layer 1  ─┤
-                                      ...       ├─► weighted average ─► Audio2Motion ─► face motion
-                                      layer 12 ─┘    (13 learned weights)  (trained on VOCASET)
-  Part	Whose is it?	Trained by you?
-WavLM's 95 million parameters	Microsoft (pre-trained)	No, frozen
-The 13 mixing weights	Yours	Yes, on VOCASET
-Audio2Motion Transformer	Yours	Yes, on VOCASET
-WavLM never changes; it just outputs 13 versions of the features for each moment of audio. Your model learns how much of each version to use, and it favours layers 5-7.
-
-Where HuBERT and wav2vec 2.0 come in: they were only used for comparison. You ran the same experiment separately with each one in WavLM's place, and kept WavLM because it had the lowest validation error. The three are never combined.
-
-Don't confuse it with the ensemble: that averages the outputs of 5 copies of your Audio2Motion model, trained with different random seeds. All 5 use the same WavLM features.
+  See [How the audio model works](#how-the-audio-model-works).
 - **Seed ensemble**: 5 models trained with different random seeds, with their predictions averaged
   (`--seeds 5`).
-- **Timing metric**: mean temporal misalignment (MTM, `tinypt/lipsync.py`) is measured in
+- **Timing metric**: mean temporal misalignment (MTM [2], `tinypt/lipsync.py`) is measured in
   steps 4b, 4c and 07.
 - **Articulation gain** re-fitted on the validation speakers: 1.31 (v1 needed 1.62, because the
   v3 model already moves the mouth more).
 - **Training notebook**: `notebooks/04b_train_kaggle_v3_feature_seed_sweep.ipynb` replaces the
   v1 and v2 notebooks. The v1 and v2 checkpoints were removed from `outputs/` (they are still in
   the git history).
+
+### How the audio model works
+
+The audio model has two parts: a pre-trained speech model that we only use to extract
+features, and our own network, which we trained on VOCASET.
+
+```
+ audio ──► WavLM (frozen) ──► layer 0  ──┐
+                              layer 1  ──┤
+                              ...        ├──► weighted average ──► Audio2Motion ──► face motion
+                              layer 12 ──┘    (13 learned weights)  (Transformer)
+ └───── pre-trained by Microsoft ────────┘    └──────── trained by us on VOCASET ────────┘
+```
+
+| Part | Source | Trained by us? |
+|---|---|---|
+| WavLM base+ (about 95 million parameters) | Microsoft, pre-trained | No, frozen |
+| 13 layer-mix weights | Our model | Yes, on VOCASET |
+| Audio2Motion Transformer (with a 1D convolution) | Our model | Yes, on VOCASET |
+
+- **Layer mix**: mixes the 13 layers inside WavLM; it does not mix WavLM with HuBERT or
+  wav2vec 2.0. WavLM gives 13 versions of the features for each moment of audio, and our model
+  learns how much of each version to use. It favours layers 5-7.
+- **HuBERT and wav2vec 2.0**: used only for comparison. We ran the same experiment with each of
+  them in WavLM's place and kept WavLM because it had the lowest validation error
+  ([Feature sweep](#feature-sweep)). The three are never combined.
+- **Seed ensemble**: averages the outputs of 5 copies of our Audio2Motion model, trained with
+  different random seeds. All 5 use the same WavLM features.
 
 ### Audio to motion: v3 against its predecessors
 
