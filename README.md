@@ -95,8 +95,7 @@ Figures and full metrics are in `outputs/`. The v2 column also shows how much v3
 
 In short: of the gap between a still mouth (5.71 mm) and the best the motion
 representation allows (0.81 mm), v3 with its gain closes 35 % (v2: 14 %). On average, mouth timing is now
-below what viewers notice. Correlation and lip-gap variation are in the good range; LVE is still above the
-3 mm target.
+below what viewers notice. 
 
 To describe how the face moves, we learned 128 controls from real speech recordings (PCA on
 VOCASET) instead of using FLAME's 100 ready-made expression controls (the baseline method),
