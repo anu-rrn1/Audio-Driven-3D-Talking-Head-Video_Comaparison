@@ -3,7 +3,20 @@
 **Input:** a 3D face mesh of a person, a few photos of the same person (1-5), a speech recording<br>
 **Output:** a video of the person's 3D head speaking the audio
 
-## Method overview
+## Methodology
+
+We referred to PointTalk [1] (AAAI 2025), which models the lips as a point cloud and renders the head
+with 3D Gaussians. Our project is built around the FLAME face model instead, and learns the person's
+look from a few photos rather than a video.
+
+The problem is split into three smaller ones, which are then combined:
+
+| Sub-problem | Question | Steps |
+|---|---|---|
+| **Geometry** | What is this person's 3D head shape, and how can it be animated? | 01-02 |
+| **Motion** | Given audio, how should the face move? | 04a-04c |
+| **Appearance** | What does this person look like, from any angle and under any lighting? | 05-06 |
+| **Combine** | Audio → motion → animated head → video | 07 |
 
 ```
  01 synthetic test inputs: identity mesh + 4 photos with ground truth (skin, pink lips, eyes)
@@ -19,8 +32,90 @@
  speech audio ──────────────────────────────► 07 audio → 3D motion → rendered video
 ```
 
-Step 03 (lip point cloud) is not part of this pipeline: it was a learning trial, described in
+Step 03 (lip point cloud) was only a learning trial and is not part of the pipeline; see
 [Lip cloud trial](#lip-cloud-trial).
+
+### Datasets and pre-trained models
+
+| Name | What it is | Used for |
+|---|---|---|
+| VOCASET | 3D face scans of 12 people speaking, with audio | Learning how the face moves with speech (04a-04c), testing (07) |
+| Synthetic person | A made-up head and 4 photos with known correct answers | Testing the geometry and photo steps (01, 02, 05, 06) |
+| FLAME 2020 | 3D head model with a movable jaw | The head mesh used in every step |
+| WavLM | Speech model pre-trained by Microsoft | Turning audio into features (04b, 07) |
+| MediaPipe | Ready-made face landmark and person segmentation models | Reading the photos (05, 06) |
+
+### Techniques, file by file
+
+**Geometry**
+
+| File | Technique | Why |
+|---|---|---|
+| `01_synthetic_inputs.py` | Random FLAME head, rendered as photos | The correct answer is known, so errors can be measured |
+| `02_identity_geometry.py` | Similarity alignment; non-rigid ICP if the input mesh is not in FLAME layout | Gives any face mesh the FLAME layout, so it can be animated |
+| | Modelled teeth, gums and tongue attached to the head and jaw | FLAME has no mouth interior |
+
+**Motion**
+
+| File | Technique | Why |
+|---|---|---|
+| `04a_vocaset_motion_basis.py` | PCA (128 components) | Describes the motion of 5,023 points with only 128 numbers |
+| `04b_train_audio2motion.py` | Learned mix of all 13 WavLM layers | The middle layers keep the sound and timing detail that lips need |
+| | Transformer with a 1D convolution | Lip shape depends on the sounds before and after |
+| | Average of 5 models (seed ensemble) | Cancels out random training errors |
+| `04c_calibrate_articulation.py` | Articulation gain (one scaling factor) | The model opens the mouth too little; this corrects it without retraining |
+
+Step 04b is explained in more detail in [How the audio model works](#how-the-audio-model-works).
+
+**Appearance**
+
+| File | Technique | Why |
+|---|---|---|
+| `05_fit_photos.py` | MediaPipe landmarks, PnP, then Adam optimisation | Finds the head pose, expression and jaw opening in each photo |
+| | Albedo (skin colour) and spherical-harmonics lighting | Separates skin colour from light, so the lighting can be changed |
+| `06_gaussian_avatar.py` | 3D Gaussian Splatting, attached to the mesh | Looks closer to the photos than a textured mesh and moves with the face |
+| | L1 + SSIM loss | Matches both the colours and the structure of the photos |
+
+**Combine**
+
+| File | Technique | Why |
+|---|---|---|
+| `07_generate_video.py` | Predicted motion added to the person's mesh | VOCASET and our head share the FLAME layout, so the motion transfers directly |
+| | Gaussian rendering of every frame | Turns the moving head into a video |
+
+**Evaluation**
+
+| File | Technique | Why |
+|---|---|---|
+| `tinypt/lipsync.py` | MTM [2], based on derivative dynamic time warping | Measures how early or late the mouth moves, in milliseconds |
+
+### How the audio model works
+
+The audio model has two parts: a pre-trained speech model that we only use to extract
+features, and our own network, which we trained on VOCASET.
+
+```
+ audio ──► WavLM (frozen) ──► layer 0  ──┐
+                              layer 1  ──┤
+                              ...        ├──► weighted average ──► Audio2Motion ──► face motion
+                              layer 12 ──┘    (13 learned weights)  (Transformer)
+ └───── pre-trained by Microsoft ────────┘    └──────── trained by us on VOCASET ────────┘
+```
+
+| Part | Source | Trained by us? |
+|---|---|---|
+| WavLM base+ (about 95 million parameters) | Microsoft, pre-trained | No, frozen |
+| 13 layer-mix weights | Our model | Yes, on VOCASET |
+| Audio2Motion Transformer (with a 1D convolution) | Our model | Yes, on VOCASET |
+
+- **Layer mix**: mixes the 13 layers inside WavLM; it does not mix WavLM with HuBERT or
+  wav2vec 2.0. WavLM gives 13 versions of the features for each moment of audio, and our model
+  learns how much of each version to use. It favours layers 5-7.
+- **HuBERT and wav2vec 2.0**: used only for comparison. We ran the same experiment with each of
+  them in WavLM's place and kept WavLM because it had the lowest validation error
+  ([Feature sweep](#feature-sweep)). The three are never combined.
+- **Seed ensemble**: averages the outputs of 5 copies of our Audio2Motion model, trained with
+  different random seeds. All 5 use the same WavLM features.
 
 ## [Setup and running →](SETUP.md)
 
@@ -114,34 +209,6 @@ because ours reproduce the lip shapes of speech much better: 0.81 mm lip error a
 - **Training notebook**: `notebooks/04b_train_kaggle_v3_feature_seed_sweep.ipynb` replaces the
   two v2 training notebooks. The v2 checkpoints were removed from `outputs/` (they are still in
   the git history).
-
-### How the audio model works
-
-The audio model has two parts: a pre-trained speech model that we only use to extract
-features, and our own network, which we trained on VOCASET.
-
-```
- audio ──► WavLM (frozen) ──► layer 0  ──┐
-                              layer 1  ──┤
-                              ...        ├──► weighted average ──► Audio2Motion ──► face motion
-                              layer 12 ──┘    (13 learned weights)  (Transformer)
- └───── pre-trained by Microsoft ────────┘    └──────── trained by us on VOCASET ────────┘
-```
-
-| Part | Source | Trained by us? |
-|---|---|---|
-| WavLM base+ (about 95 million parameters) | Microsoft, pre-trained | No, frozen |
-| 13 layer-mix weights | Our model | Yes, on VOCASET |
-| Audio2Motion Transformer (with a 1D convolution) | Our model | Yes, on VOCASET |
-
-- **Layer mix**: mixes the 13 layers inside WavLM; it does not mix WavLM with HuBERT or
-  wav2vec 2.0. WavLM gives 13 versions of the features for each moment of audio, and our model
-  learns how much of each version to use. It favours layers 5-7.
-- **HuBERT and wav2vec 2.0**: used only for comparison. We ran the same experiment with each of
-  them in WavLM's place and kept WavLM because it had the lowest validation error
-  ([Feature sweep](#feature-sweep)). The three are never combined.
-- **Seed ensemble**: averages the outputs of 5 copies of our Audio2Motion model, trained with
-  different random seeds. All 5 use the same WavLM features.
 
 ### Audio to motion: v3 against v2
 
