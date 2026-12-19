@@ -38,15 +38,6 @@ Evaluation uses the synthetic identity of step 01 and the unseen VOCASET test sp
 Each step writes its figures and metrics to `outputs/`. Errors (mm, px, degrees, radians) are
 better when lower; PSNR, SSIM and correlation are better when higher.
 
-| Step | Evaluation parameters | Compared against |
-|---|---|---|
-| 02 Geometry | Face count and boundary loops after mouth refinement; number of teeth and mouth pixels showing through the skin (should be 0) | - |
-| 4a Motion representation | Mean worst-lip-vertex error on the test speakers | No motion; FLAME with 100 expression parameters |
-| 4b-4c Audio to motion | Lip vertex error (LVE); jaw-mode correlation; lip-gap variation relative to the recording; mean temporal misalignment (MTM) | Zero motion; mean pose; single model vs. ensemble of seeds |
-| 05 Photo fitting | Landmark error (px and % of inter-ocular distance); head rotation and jaw-opening error against the ground truth; lip-motion error; leave-one-photo-out PSNR | Landmark-only start (PnP); neutral mouth; baked colour average |
-| 06 Gaussian avatar | PSNR and SSIM on the held-out photo | Textured mesh under the same protocol |
-| 07 Generation | LVE, lip-gap correlation and MTM against the recording on test-speaker sentences | Mean pose |
-
 ### What counts as a good value
 
 The reference points are this project's own baselines and limits, so every number can be
@@ -55,10 +46,10 @@ thresholds; the exception is the timing guide, which follows ITU-R BT.1359 [3].
 
 | Parameter | Better | Reference points | Rough guide |
 |---|---|---|---|
-| LVE (mm) | lower | 0.81 mm: best this motion representation can do (step 4a); 5.71 mm: mouth held still in its average pose; 6.73 mm: mouth closed | above 5.7: no better than a still mouth; 4-5: follows the speech, visibly off; below 3: target |
+| LVE, lip vertex error (mm) | lower | 0.81 mm: best this motion representation can do (step 4a); 5.71 mm: mouth held still in its average pose; 6.73 mm: mouth closed | above 5.7: no better than a still mouth; 4-5: follows the speech, visibly off; below 3: target |
 | Jaw-mode / lip-gap correlation | higher (max 1) | 0: unrelated to the recording; 1: opens and closes exactly in step | 0.8 or more: good; 0.6-0.8: fair, misses some syllables; below 0.5: poor |
 | Lip-gap variation | closest to 1 | 1: moves as much as the real speaker | 0.8-1.2: natural; below 0.7: muted, mumbling; above 1.2: exaggerated |
-| MTM (ms) | lower | one video frame is 33 ms at 30 fps | below 45: viewers do not notice; 45-125: noticeable at times; above 125: clearly out of sync |
+| MTM, mean temporal misalignment (ms) | lower | one video frame is 33 ms at 30 fps | below 45: viewers do not notice; 45-125: noticeable at times; above 125: clearly out of sync |
 | Signed offset (ms) | closest to 0 | positive: the mouth moves after the sound | within ±33 (one frame): good. A late mouth is noticed sooner (from about 45 ms) than an early one (about 125 ms) [3] |
 | Landmark error (% of inter-ocular distance) | lower | 2.87 %: landmark-only start (PnP) | below 2 %: tight fit; 2-5 %: fair; above 5 %: visibly misaligned |
 | Head rotation error (°) | lower | 0° | below 3°: good; above 5°: visible |
@@ -70,40 +61,46 @@ thresholds; the exception is the timing guide, which follows ITU-R BT.1359 [3].
 
 ## Versions
 
-| Version | Branch | What it is |
-|---|---|---|
-| v1 | `v1` | Two pipelines: a video baseline (one person learned from a single talking video) and the first FLAME pipeline. Audio model on the last layer of wav2vec 2.0. |
-| v2 | `v2-mouth-teeth-pink-lips` | FLAME pipeline only (video baseline removed). New mouth interior with 28 teeth, gums and a tongue; pink lips; inner-lip Gaussians no longer smear over the teeth. Same audio model as v1. |
-| v3 | `v3-wavlm-layer-mix-ensemble` (current) | New audio model: learned mix of all WavLM layers and a 5-seed ensemble; lip-sync timing metric (MTM); articulation gain re-fitted. |
+| Version | Branch | Audio model | What is new |
+|---|---|---|---|
+| v2 | `v2-mouth-teeth-pink-lips` | Last layer of wav2vec 2.0, one model | Teeth, gums, tongue and pink lips |
+| v3 (current) | `v3-wavlm-layer-mix-ensemble` | Mix of all 13 WavLM layers, 5 models averaged | Better lip sync; timing metric (MTM) |
 
-Results below compare v3 with v2 only. v3 changed only the audio-to-motion steps (4b, 4c, 07),
-so the other steps give the same results as in v2.
+v3 changed only the audio-to-motion steps (4b, 4c, 07); all other steps give the same results as v2.
 
 ## Results
 
 All results come from the synthetic identity of step 01 and the unseen VOCASET test speakers.
-Figures and full metrics are in `outputs/`.
+Figures and full metrics are in `outputs/`. The v2 column also shows how much v3 changed the value.
 
-| Step | Parameter | v3 result | v2 | Change vs v2 | Baseline | Good |
-|---|---|---|---|---|---|---|
-| 02 Geometry | Teeth; mouth pixels showing through the skin | 28 teeth (with gums and tongue); 0 px | same | - | - | 0 px |
-| 4a Motion representation | Mean worst-lip-vertex error (PCA, 128 components) | 0.81 mm | same | - | No motion: 6.85 mm; FLAME-100: 3.35 mm | below 1 mm |
-| 4b Audio to motion | Test LVE; jaw-mode correlation (gain 1) | **4.01 mm; 0.83** | 4.89 mm; 0.65 | **−0.88 mm (−18 %); +0.18 (+28 %)** | Mean pose: 5.71 mm; zero motion: 6.73 mm | below 3 mm; 0.8 or more |
-| 4c Articulation gain | Gain; lip-gap variation; LVE | **1.31; 0.85** (0.65 without gain); **3.97 mm** (4.09 mm without) | 1.62; 0.76 (0.47); 5.04 mm (4.96 mm) | **variation +0.09, closer to 1; LVE −1.07 mm (−21 %)** | Recording: 1.0 | 0.8-1.2; below 3 mm |
-| 4c Articulation gain | Lip-gap correlation; MTM; signed offset | **0.84; 37 ms; +7 ms** | 0.65; 85 ms; +35 ms | **+0.19 (+29 %); −48 ms (−56 %); 28 ms closer to 0** | - | 0.8 or more; below 45 ms; within ±33 ms |
-| 05 Photo fitting | Landmark error | 2.27 px (1.68 % of inter-ocular distance) | same | - | PnP start: 3.88 px | below 2 % |
-| 05 Photo fitting | Head rotation error; jaw-opening error | 2.75°; 0.024 rad | same | - | - | below 3°; below 0.03 rad |
-| 05 Photo fitting | Lip-motion error | 2.07 mm | same | - | Neutral mouth: 6.85 mm | below 2-3 mm |
-| 05 Photo fitting | Leave-one-photo-out PSNR | 24.36 dB | same | - | Baked colour average: 20.48 dB | above 25 dB |
-| 06 Gaussian avatar | PSNR / SSIM on the held-out photo | 27.83 dB / 0.956 | same | - | Textured mesh: 26.23 dB / 0.956 | above 25 dB / above 0.95 |
-| 07 Generation | LVE; lip-gap correlation | **4.68 mm; 0.85** | 5.59 mm; 0.64 | **−0.91 mm (−16 %); +0.21 (+33 %)** | Mean pose: 6.38 mm | below 3 mm; 0.8 or more |
-| 07 Generation | MTM; signed offset | **35 ms; −11 ms** | 93 ms; +84 ms | **−58 ms (−62 %); 73 ms closer to 0** | - | below 45 ms; within ±33 ms |
-| 07 Generation | Render time | about 1 s per frame (CPU, 256 px) | same | - | - | - |
+| Step | Parameter | v3 result | v2 | Good |
+|---|---|---|---|---|
+| 02 Geometry | Teeth; mouth pixels showing through the skin | 28 teeth (with gums and tongue); 0 px | same | 0 px |
+| 4a Motion representation | Mean worst-lip-vertex error (PCA, 128 components) | 0.81 mm | same | below 1 mm |
+| 4b Audio to motion | Test LVE (gain 1) | **4.01 mm** | 4.89 mm (v3: −18 %) | below 3 mm |
+| 4b Audio to motion | Jaw-mode correlation | **0.83** | 0.65 (v3: +28 %) | 0.8 or more |
+| 4c Articulation gain | LVE (gain 1.31; v2: 1.62) | **3.97 mm** | 5.04 mm (v3: −21 %) | below 3 mm |
+| 4c Articulation gain | Lip-gap variation | **0.85** | 0.76 (v3: +0.09) | 0.8-1.2 |
+| 4c Articulation gain | Lip-gap correlation | **0.84** | 0.65 (v3: +29 %) | 0.8 or more |
+| 4c Articulation gain | MTM; signed offset | **37 ms; +7 ms** | 85 ms (v3: −56 %); +35 ms | below 45 ms; within ±33 ms |
+| 05 Photo fitting | Landmark error | 2.27 px (1.68 % of inter-ocular distance) | same | below 2 % |
+| 05 Photo fitting | Head rotation error; jaw-opening error | 2.75°; 0.024 rad | same | below 3°; below 0.03 rad |
+| 05 Photo fitting | Lip-motion error | 2.07 mm | same | below 2-3 mm |
+| 05 Photo fitting | Leave-one-photo-out PSNR | 24.36 dB | same | above 25 dB |
+| 06 Gaussian avatar | PSNR / SSIM on the held-out photo | 27.83 dB / 0.956 | same | above 25 dB / above 0.95 |
+| 07 Generation | LVE | **4.68 mm** | 5.59 mm (v3: −16 %) | below 3 mm |
+| 07 Generation | Lip-gap correlation | **0.85** | 0.64 (v3: +33 %) | 0.8 or more |
+| 07 Generation | MTM; signed offset | **35 ms; −11 ms** | 93 ms (v3: −62 %); +84 ms | below 45 ms; within ±33 ms |
+| 07 Generation | Render time | about 1 s per frame (CPU, 256 px) | same | - |
 
 In short: of the gap between a still mouth (5.71 mm) and the best the motion
 representation allows (0.81 mm), v3 with its gain closes 35 % (v2: 14 %). On average, mouth timing is now
 below what viewers notice. Correlation and lip-gap variation are in the good range; LVE is still above the
 3 mm target.
+
+To describe how the face moves, we learned 128 controls from real speech recordings (PCA on
+VOCASET) instead of using FLAME's 100 ready-made expression controls (the baseline method),
+because ours reproduce the lip shapes of speech much better: 0.81 mm lip error against 3.35 mm.
 
 ### What changed in v3 (compared with v2)
 
@@ -151,41 +148,37 @@ features, and our own network, which we trained on VOCASET.
 
 ### Audio to motion: v3 against v2
 
-v2's audio model uses the last layer of wav2vec 2.0, as a single model. (During v2 a variant
-with stronger regularisation, an amplitude loss and speed augmentation was also trained; it made
-LVE worse, so it was never used and is not compared here.)
+v2's audio model uses the last layer of wav2vec 2.0, as a single model. In the tables
+below, the v2 row also shows how much v3 changed each value.
 
 Step 4b, unseen test speakers, no gain:
 
 | Model | Test LVE (mm) | Val LVE (mm) | Jaw-mode correlation | Jaw-motion range vs. recording |
 |---|---|---|---|---|
-| v2: wav2vec 2.0 last layer | 4.89 | 3.86 | 0.65 | not measured |
+| v2: wav2vec 2.0 last layer | 4.89 (v3: −18 %) | 3.86 (v3: −14 %) | 0.65 (v3: +28 %) | not measured |
 | **v3: WavLM layer mix, 5 seeds** | **4.01** | **3.30** | **0.83** | **0.65** |
-| Change vs v2 | −0.88 mm (−18 %) | −0.56 mm (−14 %) | +0.18 (+28 %) | - |
 
 Step 4c, unseen test speakers, as used by the pipeline (with the fitted gain):
 
 | Model | Gain | LVE (mm) | Lip-gap correlation | Lip-gap variation | MTM (ms) | Signed offset (ms) |
 |---|---|---|---|---|---|---|
-| v2 | 1.62 | 5.04 (4.96 at gain 1) | 0.65 | 0.76 (0.47 at gain 1) | 85 | +35 |
-| **v3** | 1.31 | **3.97** (4.09 at gain 1) | **0.84** | **0.85** (0.65 at gain 1) | **37** | **+7** |
-| Change vs v2 | - | −1.07 mm (−21 %) | +0.19 (+29 %) | +0.09, closer to 1 | −48 ms (−56 %) | 28 ms closer to 0 |
+| v2 | 1.62 | 5.04 (v3: −21 %) | 0.65 (v3: +29 %) | 0.76 (v3: +0.09) | 85 (v3: −56 %) | +35 |
+| **v3** | 1.31 | **3.97** | **0.84** | **0.85** | **37** | **+7** |
 
 The v2 row comes from `outputs/flame_pipeline/04c_articulation_v2/`: v2's audio model re-evaluated
 with the current step 4c, which adds MTM. Its gain, LVE and correlation match v2's own results
 exactly; MTM is 85.4 ms and the signed offset +34.9 ms.
 
-The gain only scales the motion, so it cannot change correlation or timing. With v2 it made LVE
-slightly worse (4.96 → 5.04 mm) in exchange for more movement. With v3 it improves both, because the motion it scales
-is better timed.
+The gain only scales the motion, so it cannot change correlation or timing. It raises lip-gap
+variation from 0.47 to 0.76 in v2 and from 0.65 to 0.85 in v3. LVE gets slightly worse in v2
+(4.96 → 5.04 mm) but better in v3 (4.09 → 3.97 mm), because the motion it scales is better timed.
 
 Step 07, test clip of 3 sentences of speaker 170809_00138 (10.5 s):
 
 | Model | LVE (mm) | LVE without gain (mm) | Lip-gap correlation | Mean lip gap (mm, recording 23.4) | Lip-gap std (mm, recording 4.51) | MTM (ms) |
 |---|---|---|---|---|---|---|
-| v2 | 5.59 | 5.74 | 0.64 | 18.8 | 2.88 | 93 (offset +84) |
-| **v3** | **4.68** | **4.86** | **0.85** | **20.0** | **3.54** | **35** (offset −11) |
-| Change vs v2 | −0.91 mm (−16 %) | −0.88 mm (−15 %) | +0.21 (+33 %) | +1.2 mm, closer to the recording | +0.66 mm (+23 %), closer to the recording | −58 ms (−62 %) |
+| v2 | 5.59 (v3: −16 %) | 5.74 (v3: −15 %) | 0.64 (v3: +33 %) | 18.8 (v3: +1.2) | 2.88 (v3: +23 %) | 93 (v3: −62 %), offset +84 |
+| **v3** | **4.68** | **4.86** | **0.85** | **20.0** | **3.54** | **35**, offset −11 |
 
 The v2 row comes from `outputs/flame_pipeline/07_video_v2/`: the same clip rendered with v2's
 audio model and gain (1.62) on the same avatar as v3. Its LVE, correlation and lip gap match v2's
@@ -216,38 +209,9 @@ would overfit the test set. Averaging 5 seeds lowers LVE by a further 0.06-0.08 
 PointTalk-style lip point cloud works. It is not used to generate the video, to train the
 audio model or to compute any of the results above.</ins>**
 
-PointTalk [1] drives its talking head with a dynamic point cloud of the lips. Before choosing
-how this project would represent mouth motion, step 03 rebuilds that idea on the FLAME mesh
-to learn how such a cloud is made, how it is converted back into a mesh, and how accurate the
-round trip is. It also checks whether the cloud could serve as the motion representation.
-
-What step 03 does (`scripts/flame_pipeline/03_lip_pointcloud.py`, `tinypt/geometry/point_cloud.py`):
-
-- **Mesh → points**: dense, area-weighted samples on the refined mouth region plus the
-  inner-lip ring, reduced by farthest-point sampling to 512 points. Every point is a fixed
-  barycentric combination of mesh vertices, so the whole cloud is one sparse matrix,
-  `P = B·V`. B does not depend on the identity, so the same B gives the lip cloud of any
-  FLAME head.
-- **Points → mesh**: Laplacian editing. The mesh keeps its local shape (differential
-  coordinates) while the points pull it as soft handles; this is one sparse least-squares solve.
-- **Check**: known FLAME expression and jaw motions of the identity are turned into lip
-  clouds and back into meshes, and compared with the originals.
-
-| Parameter | Result | Baseline | Good |
-|---|---|---|---|
-| Mean vertex error of the mouth rebuilt from the cloud | 0.38 mm | Jaw rig alone: 6.56 mm | below 1 mm |
-| Chamfer distance, rebuilt vs. original cloud | 0.06 mm | - | - |
-| Points; inner-lip ring points; vertices per point in B | 512; 32; 4.9 | - | - |
-
-Figures and metrics are in `outputs/flame_pipeline/03_lip_cloud/`.
-
-Why the pipeline does not use it: VOCASET records the whole face as FLAME meshes, so the
-audio model predicts motion for the whole mesh directly (PCA basis, step 4a). That covers the
-jaw, cheeks and chin as well as the lips and needs no conversion between points and mesh. A
-lip cloud can still be computed from any predicted mesh with `P = B·V`, so step 03 remains a
-tested starting point if mouth motion ever arrives as points, for example from video
-tracking or a depth sensor. Nothing after step 03 reads its outputs, so
-`python run_pipeline.py --skip 03` gives the same results.
+PointTalk [1] moves the lips as a point cloud. Step 03 samples such a cloud from the FLAME mesh and
+turns it back into a mesh with Laplacian editing. The pipeline does not need it, because the audio
+model predicts the motion of the whole mesh directly.
 
 ## Limitations
 
