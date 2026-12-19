@@ -1,0 +1,79 @@
+{
+  "c_bar": "training mean of PCA coefficients (model.c_mean)",
+  "chosen_on": "val speakers",
+  "g_amplitude_match": 1.62,
+  "g_min_mean_error": 1.1,
+  "test": {
+    "g_1": {
+      "lve_mm": 4.963953495025635,
+      "mve_mm": 3.1686861515045166,
+      "lipgap_std_ratio": 0.4706445634365082,
+      "lipgap_corr": 0.6527597804070501,
+      "lipgap_mae_mm": 3.6768651008605957,
+      "mtm": {
+        "mtm_ms": 85.33870192008978,
+        "offset_ms": 34.651463164005804,
+        "clips": 79,
+        "events": 1500
+      }
+    },
+    "g_amplitude_match": {
+      "lve_mm": 5.036893844604492,
+      "mve_mm": 3.2021429538726807,
+      "lipgap_std_ratio": 0.7640198469161987,
+      "lipgap_corr": 0.6527271918042352,
+      "lipgap_mae_mm": 3.5551788806915283,
+      "mtm": {
+        "mtm_ms": 85.44651644989544,
+        "offset_ms": 34.87865033738369,
+        "clips": 79,
+        "events": 1500
+      }
+    },
+    "g_min_mean_error": {
+      "lve_mm": 4.943589210510254,
+      "mve_mm": 3.1533114910125732,
+      "lipgap_std_ratio": 0.5179429054260254,
+      "lipgap_corr": 0.6527542960554893,
+      "lipgap_mae_mm": 3.630244016647339,
+      "mtm": {
+        "mtm_ms": 85.46280219311036,
+        "offset_ms": 34.87484365544289,
+        "clips": 79,
+        "events": 1500
+      }
+    }
+  },
+  "val": {
+    "g_1": {
+      "lve_mm": 3.8271796703338623,
+      "mve_mm": 2.609760046005249,
+      "lipgap_std_ratio": 0.6169399619102478,
+      "lipgap_corr": 0.6609445998708561,
+      "lipgap_mae_mm": 2.2276904582977295,
+      "mtm": {
+        "mtm_ms": 86.98246212415282,
+        "offset_ms": 23.186301208106073,
+        "clips": 80,
+        "events": 1392
+      }
+    },
+    "g_amplitude_match": {
+      "lve_mm": 4.057263374328613,
+      "mve_mm": 2.7571516036987305,
+      "lipgap_std_ratio": 1.0011522769927979,
+      "lipgap_corr": 0.6609339716084992,
+      "lipgap_mae_mm": 2.3001816272735596,
+      "mtm": {
+        "mtm_ms": 87.16324991354686,
+        "offset_ms": 23.82930222287124,
+        "clips": 80,
+        "events": 1392
+      }
+    }
+  },
+  "n_sequences": {
+    "val": 80,
+    "test": 79
+  }
+}
