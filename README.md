@@ -152,19 +152,14 @@ thresholds; the exception is the timing guide, which follows ITU-R BT.1359 [3].
 | SSIM | higher (max 1) | 1: identical | above 0.95: very close; 0.90-0.95: good; below 0.85: poor |
 | Render time (s per frame) | lower | real time needs 0.033 s per frame | - |
 
-## Versions
-
-| Version | Branch | Audio model | What is new |
-|---|---|---|---|
-| v2 | `v2-mouth-teeth-pink-lips` | Last layer of wav2vec 2.0, one model | Teeth, gums, tongue and pink lips |
-| v3 (current) | `v3-wavlm-layer-mix-ensemble` | Mix of all 13 WavLM layers, 5 models averaged | Better lip sync; timing metric (MTM) |
-
-v3 changed only the audio-to-motion steps (4b, 4c, 07); all other steps give the same results as v2.
-
 ## Results
 
 All results come from the synthetic identity of step 01 and the unseen VOCASET test speakers.
-Figures and full metrics are in `outputs/`. The v2 column also shows how much v3 changed the value.
+Figures and full metrics are in `outputs/`.
+
+v3 is the current version; v2 is the previous one (branch `v2-mouth-teeth-pink-lips`), which added the
+teeth, gums, tongue and pink lips. v3 changed only the audio-to-motion steps (4b, 4c, 07), so all other
+steps give the same results. The v2 column also shows how much v3 changed the value.
 
 | Step | Parameter | v3 result | v2 | Good |
 |---|---|---|---|---|
