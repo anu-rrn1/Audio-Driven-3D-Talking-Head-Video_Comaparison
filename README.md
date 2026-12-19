@@ -1,9 +1,7 @@
 # Audio-Driven-3D-Talking-Head-Video
 
-Given a 3D face mesh of a person, a few photos of them and a speech recording, the system produces a video of a
-relightable 3D Gaussian head that speaks the audio.
-
-The system is a FLAME-based pipeline.
+Input: a 3D face mesh of a person, a few photos of the same person (1-5), a speech recording
+Output: a video of the person's 3D head speaking the audio
 
 ## Method overview
 
