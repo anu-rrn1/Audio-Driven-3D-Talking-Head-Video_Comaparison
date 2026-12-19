@@ -9,6 +9,11 @@ We referred to PointTalk [1] (AAAI 2025), which models the lips as a point cloud
 with 3D Gaussians. Our project is built around the FLAME face model instead, and learns the person's
 look from a few photos rather than a video.
 
+From *Perceptually Accurate 3D Talking Head Generation* [2] (CVPR 2025) we use the lip-sync timing metric,
+MTM. It measures how many milliseconds the mouth movements are off from the recording, which lip error alone
+does not show. It confirmed that our new audio model is better timed: the timing error fell from 85 ms
+in v2 to 37 ms in v3.
+
 The problem is split into three smaller ones, which are then combined:
 
 | Sub-problem | Question | Steps |
